@@ -99,6 +99,7 @@ test('a local folder of PNG/TIFF images opens as a tiled overview and labels flo
   await expect(page.locator('#mode-objects')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#mode-objects')).toBeEnabled();
   await expect(page.locator('#result-count')).toContainText('2 local images');
+  await expect(page.locator('#local-folder-name')).toHaveText('Folder: image-queue');
   await expect(page.locator('#image-queue-nav')).toBeHidden();
   await expect(page.locator('#voice-notes')).toBeHidden();
   await expect(page.locator('#mosaic button.image-tile')).toHaveCount(2);

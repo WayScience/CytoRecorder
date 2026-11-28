@@ -63,10 +63,41 @@ describe('reproducible URL state', () => {
     };
     expect(parseSettings(settingsUrl(settings, 'https://example.org/app/'))).toEqual(settings);
   });
+  it('round-trips cp-anywhere segmentation and feature settings (also settable by the Python CLI via the same URL params)', () => {
+    const settings = {
+      ...DEFAULT_SETTINGS,
+      segmentation: 'cp-anywhere' as const,
+      cpFeatures: false,
+      cpAnywhereThreshold: 'manual' as const,
+      cpAnywhereThresholdValue: '0.42',
+      cpAnywhereUnclump: 'shape' as const,
+      cpAnywhereWatershed: 'propagate' as const,
+      cpAnywhereMinDiameter: 5,
+      cpAnywhereMaxDiameter: 50,
+    };
+    expect(parseSettings(settingsUrl(settings, 'https://example.org/app/'))).toEqual(settings);
+  });
   it('rejects oversized samples and non-http URLs', () => {
     expect(() => parseSettings('https://example.org/?count=100000')).toThrow(/count/);
     expect(() => parseSettings('https://example.org/?source=javascript%3Aalert(1)')).toThrow(
       /HTTP/,
     );
+  });
+  it('rejects invalid cp-anywhere parameters', () => {
+    expect(() => parseSettings('https://example.org/?cpAnywhereThreshold=not-a-method')).toThrow(
+      /threshold method/,
+    );
+    expect(() => parseSettings('https://example.org/?cpAnywhereThresholdValue=abc')).toThrow(
+      /manual threshold/,
+    );
+    expect(() => parseSettings('https://example.org/?cpAnywhereUnclump=bogus')).toThrow(
+      /unclump method/,
+    );
+    expect(() => parseSettings('https://example.org/?cpAnywhereWatershed=bogus')).toThrow(
+      /watershed method/,
+    );
+    expect(() =>
+      parseSettings('https://example.org/?cpAnywhereMinDiameter=20&cpAnywhereMaxDiameter=5'),
+    ).toThrow(/max diameter must be/);
   });
 });

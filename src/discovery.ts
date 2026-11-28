@@ -174,7 +174,7 @@ export async function qualifyImage(sample: Dataset, signal: AbortSignal): Promis
   return validateSettings({
     ...DEFAULT_SETTINGS,
     source: sample.url,
-    segmentation: 'model',
+    segmentation: 'cp-anywhere',
     labelPath: '',
     level,
     channels,

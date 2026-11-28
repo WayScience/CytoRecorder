@@ -6,6 +6,7 @@ public/vendor/
 public/models/
 public/duckdb-zarr/*.wasm
 public/duckdb-zarr/*.wasm.gz
+vendor/
 
 # Byte-compiled / optimized / DLL files
 __pycache__/

@@ -50,6 +50,11 @@ export interface Cell extends ObjectMeasurement {
   region_height: number;
   settings_json: string;
   segmentation_version: string;
+  /** CellProfiler-compatible object features from cp-anywhere's `measure()`
+   * (AreaShape_*, Intensity_*_Channel_N), computed for every segmentation
+   * backend — absent only if cp-anywhere's WASM failed to load. */
+  cp_features?: Record<string, number>;
+  cp_features_version?: string;
 }
 export interface TileResult extends Region {
   index: number;
@@ -211,6 +216,32 @@ export async function runPipeline(
             ...(s.classicalThreshold !== '' ? { threshold: Number(s.classicalThreshold) } : {}),
           },
         );
+      } else if (s.segmentation === 'cp-anywhere') {
+        const { segmentCpAnywhereNuclei, CP_ANYWHERE_SEGMENTATION_VERSION } =
+          await import('./segmentation/cp-anywhere');
+        const result = await segmentCpAnywhereNuclei(
+          Float32Array.from(planes[s.channels.indexOf(s.segmentChannel)]),
+          window.width,
+          window.height,
+          {
+            thresholdMethod: s.cpAnywhereThreshold,
+            ...(s.cpAnywhereThresholdValue !== ''
+              ? { threshold: Number(s.cpAnywhereThresholdValue) }
+              : {}),
+            unclumpMethod: s.cpAnywhereUnclump,
+            watershedMethod: s.cpAnywhereWatershed,
+            minDiameter: s.cpAnywhereMinDiameter,
+            maxDiameter: s.cpAnywhereMaxDiameter > 0 ? s.cpAnywhereMaxDiameter : Infinity,
+          },
+        );
+        labels = result.labels;
+        modelId = result.autoSelected
+          ? `${CP_ANYWHERE_SEGMENTATION_VERSION}-auto(${result.autoSelected})`
+          : CP_ANYWHERE_SEGMENTATION_VERSION;
+        if (result.lowConfidence)
+          warnings.push(
+            'CP-anywhere\'s "auto" selection found only scattered fragments of a much larger, undifferentiated thresholded region on this image/channel — likely not real nucleus boundaries. Try the pretrained nuclei model, or a manual CP-anywhere threshold value.',
+          );
       } else {
         const { segmentModel, MODEL_ID } = await import('./segmentation/model');
         const prediction = await segmentModel(
@@ -229,6 +260,42 @@ export async function runPipeline(
         accepted = objects.filter(
           (o) => o.area >= s.minArea && o.area <= s.maxArea && (!s.excludeEdges || !o.edge),
         );
+      // CellProfiler-compatible object/image features, additive to the
+      // existing per-channel means; computed for every segmentation backend
+      // (archive labels included) since measurement is independent of how
+      // objects were found. A WASM load failure degrades gracefully: the
+      // run still completes, just without cp_features on these cells.
+      let cpFeatures: import('./features/cp-anywhere').CpAnywhereMeasureResult | undefined;
+      let cpFeaturesVersion = '';
+      if (s.cpFeatures && accepted.length) {
+        notify(
+          `Measuring tile ${index + 1} / ${windows.length} (CP-anywhere features)`,
+          index,
+          cells.length,
+        );
+        try {
+          const [{ measureCpAnywhereObjects }, { CP_ANYWHERE_MEASUREMENT_VERSION }] =
+            await Promise.all([
+              import('./features/cp-anywhere'),
+              import('./segmentation/cp-anywhere'),
+            ]);
+          const images: Record<string, Pixels> = {};
+          s.channels.forEach((channel, i) => (images[`Channel_${channel}`] = planes[i]!));
+          cpFeatures = await measureCpAnywhereObjects(
+            images,
+            window.width,
+            window.height,
+            'Cells',
+            labels,
+            ['object_size_shape', 'object_intensity'],
+          );
+          cpFeaturesVersion = CP_ANYWHERE_MEASUREMENT_VERSION;
+        } catch (error) {
+          warnings.push(
+            `cp-anywhere feature measurement unavailable: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
+      }
       const rng = random(`${s.seed}/objects/${index}`);
       for (let j = accepted.length - 1; j > 0; j--) {
         const k = Math.floor(rng() * (j + 1));
@@ -311,7 +378,11 @@ export async function runPipeline(
               ? modelId
               : s.segmentation === 'classical'
                 ? 'otsu-8connected-v1'
-                : 'source-instance-labels',
+                : s.segmentation === 'cp-anywhere'
+                  ? modelId
+                  : 'source-instance-labels',
+          cp_features: cpFeatures?.perObject.get(object.label),
+          cp_features_version: cpFeatures ? cpFeaturesVersion : undefined,
         });
         batch.push(cells[cells.length - 1]);
       }
@@ -366,7 +437,7 @@ export async function runPipeline(
   }
 }
 export function cellRow(cell: Cell): Record<string, string | number | boolean> {
-  const { crop, mask, means, channels, ...row } = cell;
+  const { crop, mask, means, channels, cp_features, cp_features_version, ...row } = cell;
   const result: Record<string, string | number | boolean> = {
     ...row,
     sample_id: cell.source.includes('/idr0076A/10501752.zarr')
@@ -389,7 +460,11 @@ export function cellRow(cell: Cell): Record<string, string | number | boolean> {
     crop_y: crop.y,
     crop_width: crop.width,
     crop_height: crop.height,
+    cp_features_version: cp_features_version ?? '',
   };
   for (let i = 0; i < means.length; i++) result[`channel_${channels[i]}_mean`] = means[i];
+  // CellProfiler-compatible object features (AreaShape_*, Intensity_*),
+  // flattened directly as columns — already uniquely named, no extra prefix.
+  if (cp_features) for (const [name, value] of Object.entries(cp_features)) result[name] = value;
   return result;
 }

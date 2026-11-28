@@ -147,3 +147,67 @@ def test_review_cli_refuses_and_can_be_forced_past_an_existing_csv(
     )
     assert "Warning:" in (forced.stdout + forced.stderr)
     assert "will be overwritten" in (forced.stdout + forced.stderr)
+
+
+def test_review_cli_passes_segmentation_and_cp_anywhere_flags_through_to_the_url(
+    tmp_path: Path,
+) -> None:
+    input_dir = tmp_path / "images"
+    input_dir.mkdir()
+    (input_dir / "a.png").write_bytes(b"x")
+    output = subprocess.run(
+        [
+            "uv",
+            "run",
+            "cytorecorder",
+            "review",
+            f"--input_dir={input_dir}",
+            f"--output_dir={tmp_path / 'out'}",
+            "--open_browser=False",
+            "--segmentation=cp-anywhere",
+            "--cp_features=False",
+            "--cp_anywhere_threshold=manual",
+            "--cp_anywhere_threshold_value=0.3",
+            "--cp_anywhere_unclump=shape",
+            "--cp_anywhere_watershed=propagate",
+            "--cp_anywhere_min_diameter=6",
+            "--cp_anywhere_max_diameter=40",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    )
+    combined = output.stdout + output.stderr
+    assert "segmentation=cp-anywhere" in combined
+    assert "cpFeatures=false" in combined
+    assert "cpAnywhereThreshold=manual" in combined
+    assert "cpAnywhereThresholdValue=0.3" in combined
+    assert "cpAnywhereUnclump=shape" in combined
+    assert "cpAnywhereWatershed=propagate" in combined
+    assert "cpAnywhereMinDiameter=6" in combined
+    assert "cpAnywhereMaxDiameter=40" in combined
+
+
+def test_review_cli_rejects_an_unknown_segmentation_backend(tmp_path: Path) -> None:
+    input_dir = tmp_path / "images"
+    input_dir.mkdir()
+    (input_dir / "a.png").write_bytes(b"x")
+    output = subprocess.run(
+        [
+            "uv",
+            "run",
+            "cytorecorder",
+            "review",
+            f"--input_dir={input_dir}",
+            f"--output_dir={tmp_path / 'out'}",
+            "--open_browser=False",
+            "--segmentation=not-a-backend",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    assert output.returncode != 0
+    assert "segmentation must be one of" in (output.stdout + output.stderr)

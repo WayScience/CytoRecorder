@@ -30,13 +30,18 @@ test('a custom annotation label saved via the real UI reaches the labels table a
           const modulePath = '/src/database.ts';
           const db = await import(modulePath);
           const rows = (
-            await db.queryCells(`SELECT annotation_label FROM labels WHERE cell_id = '${id}'`)
+            await db.queryCells(
+              `SELECT annotation_label, voice_note_text FROM labels WHERE cell_id = '${id}'`,
+            )
           ).rows;
-          return rows[0]?.annotation_label;
+          return rows[0];
         }, cellId),
       { timeout: 15000 },
     )
-    .toBe('Apoptotic');
+    .toEqual({
+      annotation_label: 'Apoptotic',
+      voice_note_text: 'Looks apoptotic under this stain.',
+    });
   const pendingDownload = page.waitForEvent('download');
   await page.locator('#csv').click();
   const download = await pendingDownload;
@@ -45,6 +50,8 @@ test('a custom annotation label saved via the real UI reaches the labels table a
   const csv = await readFile(path, 'utf8');
   const lines = csv.split('\n');
   expect(lines[0]).toContain('annotation_label');
+  expect(lines[0]).toContain('voice_note_text');
   const row = lines.find((line) => line.includes(cellId!));
   expect(row).toContain('Apoptotic');
+  expect(row).toContain('Looks apoptotic under this stain.');
 });

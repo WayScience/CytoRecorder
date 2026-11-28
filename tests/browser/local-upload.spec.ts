@@ -18,6 +18,7 @@ test('the Upload button reads a real local OME-Zarr folder with zero network req
   await expect(page.locator('#image-title')).toHaveText('Custom OME-Zarr image', {
     timeout: 30000,
   });
+  await expect(page.locator('#local-folder-name')).toHaveText('Folder: idr0076-local');
   await expect(page.locator('#result-count')).toContainText('of', { timeout: 30000 });
   expect(new URL(page.url()).searchParams.get('source')).toBe('local://idr0076-local/');
   // The whole point: the folder's own bytes are read directly, never over the network.

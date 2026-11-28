@@ -170,3 +170,101 @@ def test_review_passes_enable_voice_notes_through_to_the_url(tmp_path: Path) -> 
         enable_voice_notes=True,
     )
     assert "voice=1" in url
+
+
+def test_build_app_url_merges_extra_params_without_a_project() -> None:
+    url = build_app_url(
+        "https://example.org/app/",
+        "",
+        extra_params={"segmentation": "cp-anywhere", "cpAnywhereMinDiameter": "10"},
+    )
+    assert url == (
+        "https://example.org/app/?segmentation=cp-anywhere&cpAnywhereMinDiameter=10"
+    )
+
+
+def test_build_app_url_merges_extra_params_alongside_a_project() -> None:
+    url = build_app_url(
+        "https://example.org/app/",
+        "Bandicoot",
+        extra_params={"segmentation": "cp-anywhere"},
+    )
+    assert url == "https://example.org/app/?project=Bandicoot&segmentation=cp-anywhere"
+
+
+def test_build_app_url_extra_params_replace_any_existing_same_key_value() -> None:
+    url = build_app_url(
+        "https://example.org/app/?segmentation=model",
+        "",
+        extra_params={"segmentation": "cp-anywhere"},
+    )
+    assert url == "https://example.org/app/?segmentation=cp-anywhere"
+
+
+def test_review_passes_segmentation_and_cp_anywhere_params_through_to_the_url(
+    tmp_path: Path,
+) -> None:
+    input_dir = tmp_path / "images"
+    input_dir.mkdir()
+    (input_dir / "a.png").write_bytes(b"x")
+    url = review(
+        str(input_dir),
+        str(tmp_path / "out"),
+        open_browser=False,
+        segmentation="cp-anywhere",
+        cp_features=False,
+        cp_anywhere_threshold="manual",
+        cp_anywhere_threshold_value="0.3",
+        cp_anywhere_unclump="shape",
+        cp_anywhere_watershed="propagate",
+        cp_anywhere_min_diameter=6,
+        cp_anywhere_max_diameter=40,
+    )
+    assert "segmentation=cp-anywhere" in url
+    assert "cpFeatures=false" in url
+    assert "cpAnywhereThreshold=manual" in url
+    assert "cpAnywhereThresholdValue=0.3" in url
+    assert "cpAnywhereUnclump=shape" in url
+    assert "cpAnywhereWatershed=propagate" in url
+    assert "cpAnywhereMinDiameter=6" in url
+    assert "cpAnywhereMaxDiameter=40" in url
+
+
+def test_review_rejects_an_unknown_segmentation_backend(tmp_path: Path) -> None:
+    input_dir = tmp_path / "images"
+    input_dir.mkdir()
+    (input_dir / "a.png").write_bytes(b"x")
+    with pytest.raises(ValueError, match="segmentation must be one of"):
+        review(
+            str(input_dir),
+            str(tmp_path / "out"),
+            open_browser=False,
+            segmentation="not-a-backend",
+        )
+
+
+def test_review_rejects_an_unknown_cp_anywhere_threshold_method(tmp_path: Path) -> None:
+    input_dir = tmp_path / "images"
+    input_dir.mkdir()
+    (input_dir / "a.png").write_bytes(b"x")
+    with pytest.raises(ValueError, match="cp_anywhere_threshold must be one of"):
+        review(
+            str(input_dir),
+            str(tmp_path / "out"),
+            open_browser=False,
+            cp_anywhere_threshold="not-a-method",
+        )
+
+
+def test_review_rejects_max_diameter_smaller_than_min_diameter(tmp_path: Path) -> None:
+    input_dir = tmp_path / "images"
+    input_dir.mkdir()
+    (input_dir / "a.png").write_bytes(b"x")
+    with pytest.raises(ValueError, match="cp_anywhere_max_diameter must be"):
+        review(
+            str(input_dir),
+            str(tmp_path / "out"),
+            open_browser=False,
+            cp_anywhere_min_diameter=20,
+            cp_anywhere_max_diameter=5,
+        )

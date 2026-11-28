@@ -96,7 +96,7 @@ test('voice recording terminates in-flight features; close resumes and manual pa
     release();
     await page.locator('#morphem-pause').click();
     await expect(page.locator('#morphem-status')).toContainText(
-      'MorphEm ready: 3 objects embedded',
+      'MorphEm: ready (3 objects embedded',
       { timeout: 60000 },
     );
     expect(errors).toEqual([]);
@@ -117,13 +117,16 @@ test('MorphEm features are computed in the background after sampling and reach t
   await page.goto(idrUrl('/?target=3'));
   await expect(page.locator('#result-count')).toHaveText('3 of 3 objects', { timeout: 15000 });
   // After the run finishes, background featurization must start on its own.
-  await expect(page.locator('#morphem-status')).toContainText(/MorphEm: embedded \d+\/3/, {
+  await expect(page.locator('#morphem-status')).toContainText(/MorphEm: embedding \d+\/3/, {
     timeout: 60000,
   });
   // It completes for all three objects, then reports readiness.
-  await expect(page.locator('#morphem-status')).toContainText('MorphEm ready: 3 objects embedded', {
-    timeout: 120000,
-  });
+  await expect(page.locator('#morphem-status')).toContainText(
+    'MorphEm: ready (3 objects embedded',
+    {
+      timeout: 120000,
+    },
+  );
   // The CSV export now includes feature columns for the dataset.
   const downloadPromise = page.waitForEvent('download', { timeout: 30000 });
   await page.locator('#csv').click();

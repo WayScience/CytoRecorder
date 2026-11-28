@@ -21,6 +21,7 @@ test('uploading a real local PNG decodes it and shows single-image mode only', a
   await expect(page.locator('#image-title')).toHaveText('sample.png');
   // Single objects has nothing to show for a flat image: disabled, not hidden.
   await expect(page.locator('#mode-objects')).toBeDisabled();
+  await expect(page.locator('#local-folder-name')).toBeHidden();
   await expect(page.locator('#mode-image')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#mosaic-scroll')).toBeHidden();
   const details = page.locator('#whole-preview');

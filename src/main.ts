@@ -29,15 +29,16 @@ $('#app').innerHTML = `
 <form id="settings"><label for="preset">Sample dataset</label><select id="preset"><option value="reference">BIA · discover a new image</option><option value="labels">IDR0076 · verified cell labels</option><option value="idr0033">IDR0033 · supplied source</option><option value="custom">Your OME-Zarr image</option></select>
 <label for="source">OME-Zarr image-group URL</label><input id="source" name="source" type="url" required spellcheck="false"><p class="hint">An image group, not a plate or array. Direct HTTPS reads; no server upload.</p>
 <button type="button" id="inspect" class="secondary full">Inspect metadata</button><div id="metadata" class="metadata" hidden></div>
-<div class="two"><div><label for="reader">Image reader</label><select id="reader"><option value="duckdb-zarr">DuckDB-Zarr</option></select></div><div><label for="segmentation">Find objects with</label><select id="segmentation"><option value="classical">Classical baseline</option><option value="model">Pretrained nuclei model</option><option value="labels">Existing labels</option></select></div></div>
+<div class="two"><div><label for="reader">Image reader</label><select id="reader"><option value="duckdb-zarr">DuckDB-Zarr</option></select></div><div><label for="segmentation">Find objects with</label><select id="segmentation"><option value="classical">Classical baseline</option><option value="model">Pretrained nuclei model (StarDist DSB2018)</option><option value="cp-anywhere">CP-anywhere (nuclei, CellProfiler-compatible)</option><option value="labels">Existing labels</option></select></div></div>
 <p id="backend-note" class="hint">Threshold + connected components. A baseline, not validated cell segmentation.</p>
 <div id="label-field" hidden><label for="labelPath">Label group name or HTTPS URL</label><input id="labelPath" placeholder="Auto-detect from image labels" spellcheck="false"></div>
+<div id="cp-anywhere-field" hidden><div class="three"><div><label for="cpAnywhereThreshold">CP-anywhere threshold</label><select id="cpAnywhereThreshold"><option value="auto">Auto (try several, pick best)</option><option value="otsu">Otsu (2-class)</option><option value="otsu3">Otsu (3-class)</option><option value="robust-background">Robust background</option><option value="manual">Manual value</option></select></div><div><label for="cpAnywhereThresholdValue">Manual threshold</label><input id="cpAnywhereThresholdValue" placeholder="Only if Manual" type="number" step="any"></div><div><label for="cpAnywhereUnclump">Declump touching nuclei</label><select id="cpAnywhereUnclump"><option value="intensity">By intensity</option><option value="shape">By shape</option><option value="none">None (merge)</option></select></div></div><div class="three"><div><label for="cpAnywhereWatershed">Watershed method</label><select id="cpAnywhereWatershed"><option value="intensity">By intensity</option><option value="shape">By shape</option><option value="propagate">Propagate</option><option value="none">None</option></select></div><div><label for="cpAnywhereMinDiameter">Min diameter / px</label><input id="cpAnywhereMinDiameter" type="number" min="0"></div><div><label for="cpAnywhereMaxDiameter">Max diameter / px</label><input id="cpAnywhereMaxDiameter" placeholder="0 = unbounded" type="number" min="0"></div></div></div>
 <div class="three"><div><label for="level">Level</label><input id="level" type="number" min="0" max="12" step="1"></div><div><label for="t">Time index</label><input id="t" type="number" min="0" step="1"></div><div><label for="z">Z index</label><input id="z" type="number" min="0" step="1"></div></div>
 <p class="plane-note">Exactly one Z slice. No volume. No projection.</p>
 <div class="two"><div><label for="channels">Display channels</label><input id="channels" pattern="[0-9]+(,[0-9]+)*" placeholder="0,1,2"></div><div><label for="segmentChannel">Segment channel</label><input id="segmentChannel" type="number" min="0" step="1"></div></div>
 <div class="section-label sampling-label">02 / SAMPLE</div><div class="two"><div><label for="tile">Tile width / height</label><select id="tile"><option value="128">128 px</option><option value="256">256 px</option><option value="512">512 px</option></select></div><div><label for="count">Tile budget / max</label><input id="count" type="number" min="1" max="32"></div></div>
 <label for="target">Objects to collect</label><input id="target" type="number" min="1" max="1000"><div class="seed-row"><div><label for="seed">Random seed</label><input id="seed" maxlength="128"></div><button type="button" id="new-seed" class="secondary" aria-label="Choose a new random seed">↻</button></div>
-<details class="advanced"><summary>Object limits & crop padding</summary><div class="three"><div><label for="minArea">Min area / px²</label><input id="minArea" type="number" min="0"></div><div><label for="maxArea">Max area / px²</label><input id="maxArea" type="number" min="0"></div><div><label for="padding">Padding / px</label><input id="padding" type="number" min="0" max="64"></div></div><div class="three"><div><label for="cropSize">Crop min / px</label><input id="cropSize" type="number" min="8" max="256"></div><div><label for="modelThreshold">Model probability</label><input id="modelThreshold" type="number" min="0" max="1" step="0.05"></div><div><label for="classicalThreshold">Raw threshold</label><input id="classicalThreshold" placeholder="Auto Otsu" type="number" step="any"></div></div><label class="check"><input id="excludeEdges" type="checkbox"> Exclude tile-edge objects</label><p class="hint">Edge objects may be incomplete. Measurements use original native intensities, not display colors.</p></details>
+<details class="advanced"><summary>Object limits & crop padding</summary><div class="three"><div><label for="minArea">Min area / px²</label><input id="minArea" type="number" min="0"></div><div><label for="maxArea">Max area / px²</label><input id="maxArea" type="number" min="0"></div><div><label for="padding">Padding / px</label><input id="padding" type="number" min="0" max="64"></div></div><div class="three"><div><label for="cropSize">Crop min / px</label><input id="cropSize" type="number" min="8" max="256"></div><div><label for="modelThreshold">Model probability</label><input id="modelThreshold" type="number" min="0" max="1" step="0.05"></div><div><label for="classicalThreshold">Raw threshold</label><input id="classicalThreshold" placeholder="Auto Otsu" type="number" step="any"></div></div><label class="check"><input id="excludeEdges" type="checkbox"> Exclude tile-edge objects</label><label class="check"><input id="cpFeatures" type="checkbox"> Compute CellProfiler object features (any segmentation backend)</label><p class="hint">Edge objects may be incomplete. Measurements use original native intensities, not display colors.</p></details>
 <div class="run-actions"><button id="run" type="submit" class="primary">Sample objects</button></div></form>
 <div class="section-label display-label">03 / DISPLAY</div>
 <div class="two"><div><label for="sort">Order</label><select id="sort"><option value="random">Seeded shuffle</option><option value="area-desc">Largest area first</option><option value="area-asc">Smallest area first</option><option value="intensity">Brightest first</option></select></div><div><label for="filter-area">Min area</label><input id="filter-area" type="number" min="0" value="0"></div></div>
@@ -46,10 +47,10 @@ $('#app').innerHTML = `
 <label for="size">Crop size</label><input id="size" type="range" min="72" max="180" value="112">
 <div class="two"><label class="check"><input id="overlay" type="checkbox"> Outlines</label><label class="check"><input id="context" type="checkbox" checked> Context</label></div>
 </aside>
-<section class="workspace" aria-label="Object mosaic"><section id="image-biology" aria-label="Biological context"><h1 id="image-title"></h1><p id="image-description"></p><p id="image-attribution"></p><p id="image-plane" class="hint"></p></section><div class="mosaic-header"><div class="mosaic-actions"><button id="controls-toggle" type="button" class="secondary" aria-controls="controls-panel" aria-expanded="false" aria-label="Show settings"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><line x1="2" y1="4" x2="14" y2="4"></line><circle cx="6" cy="4" r="1.6" fill="currentColor" stroke="none"></circle><line x1="2" y1="8" x2="14" y2="8"></line><circle cx="10" cy="8" r="1.6" fill="currentColor" stroke="none"></circle><line x1="2" y1="12" x2="14" y2="12"></line><circle cx="5" cy="12" r="1.6" fill="currentColor" stroke="none"></circle></svg><span>Settings</span></button><button id="shuffle" type="button" class="primary"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="2.5"></rect><circle cx="5.5" cy="5.5" r="1" fill="currentColor" stroke="none"></circle><circle cx="10.5" cy="10.5" r="1" fill="currentColor" stroke="none"></circle><circle cx="8" cy="8" r="1" fill="currentColor" stroke="none"></circle></svg><span>Random image</span></button><button id="upload" type="button" class="secondary"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d="M8 10V2M8 2L5 5M8 2l3 3" stroke-linecap="round" stroke-linejoin="round"></path><path d="M2 11v2a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-2"></path></svg><span>Upload folder</span></button><input id="upload-input" type="file" webkitdirectory multiple hidden aria-hidden="true" tabindex="-1"><button id="upload-image" type="button" class="secondary"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d="M8 10V2M8 2L5 5M8 2l3 3" stroke-linecap="round" stroke-linejoin="round"></path><path d="M2 11v2a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-2"></path></svg><span>Upload image (PNG/TIFF)</span></button><input id="upload-image-input" type="file" accept=".png,.tif,.tiff,image/png,image/tiff" hidden aria-hidden="true" tabindex="-1"></div>
+<section class="workspace" aria-label="Object mosaic"><section id="image-biology" aria-label="Biological context"><h1 id="image-title"></h1><p id="local-folder-name" class="hint" hidden></p><p id="image-description"></p><p id="image-attribution"></p><p id="image-plane" class="hint"></p></section><div class="mosaic-header"><div class="mosaic-actions"><button id="controls-toggle" type="button" class="secondary" aria-controls="controls-panel" aria-expanded="false" aria-label="Show settings"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><line x1="2" y1="4" x2="14" y2="4"></line><circle cx="6" cy="4" r="1.6" fill="currentColor" stroke="none"></circle><line x1="2" y1="8" x2="14" y2="8"></line><circle cx="10" cy="8" r="1.6" fill="currentColor" stroke="none"></circle><line x1="2" y1="12" x2="14" y2="12"></line><circle cx="5" cy="12" r="1.6" fill="currentColor" stroke="none"></circle></svg><span>Settings</span></button><button id="shuffle" type="button" class="primary"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="2.5"></rect><circle cx="5.5" cy="5.5" r="1" fill="currentColor" stroke="none"></circle><circle cx="10.5" cy="10.5" r="1" fill="currentColor" stroke="none"></circle><circle cx="8" cy="8" r="1" fill="currentColor" stroke="none"></circle></svg><span>Random image</span></button><button id="upload" type="button" class="secondary"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d="M8 10V2M8 2L5 5M8 2l3 3" stroke-linecap="round" stroke-linejoin="round"></path><path d="M2 11v2a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-2"></path></svg><span>Upload folder</span></button><input id="upload-input" type="file" webkitdirectory multiple hidden aria-hidden="true" tabindex="-1"><button id="upload-image" type="button" class="secondary"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d="M8 10V2M8 2L5 5M8 2l3 3" stroke-linecap="round" stroke-linejoin="round"></path><path d="M2 11v2a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-2"></path></svg><span>Upload image (PNG/TIFF)</span></button><input id="upload-image-input" type="file" accept=".png,.tif,.tiff,image/png,image/tiff" hidden aria-hidden="true" tabindex="-1"></div>
 <div class="view-mode-toggle" role="group" aria-label="View mode"><button id="mode-objects" type="button" class="secondary" aria-pressed="true">Single objects</button><button id="mode-image" type="button" class="secondary" aria-pressed="false">Single image</button></div></div>
-<div id="status" class="status" role="status" aria-live="polite" hidden></div><div id="reading-progress" class="reading-progress" hidden><div class="reading-heading"><span>Image / label transfer</span><span id="read-elapsed">0.0 s</span></div><progress id="progress" max="1" aria-label="Image and label download progress" aria-describedby="read-summary" title="Download totals cover discovered requests, not an estimated overall job size"></progress><div id="read-summary" class="read-summary">Waiting for the source…</div><div id="read-file" class="read-file"></div></div>
-<div class="hint" id="morphem-panel" hidden><span id="morphem-status" role="status" aria-live="polite"></span> <button id="morphem-pause" type="button" class="secondary">Pause features</button><button id="morphem-retry" type="button" class="secondary" hidden>Retry features</button></div><div id="metrics" class="metrics" hidden></div><div id="warnings" class="warnings" hidden></div>
+<div id="status" class="status" role="status" aria-live="polite" hidden></div><div id="reading-progress" class="reading-progress" hidden><div class="reading-heading"><span>Downloading image &amp; label data</span><span id="read-elapsed">0.0 s</span></div><progress id="progress" max="1" aria-label="Image and label download progress" aria-describedby="read-summary" title="Download totals cover discovered requests, not an estimated overall job size"></progress><div id="read-summary" class="read-summary">Waiting for the source…</div><div id="read-file" class="read-file"></div></div>
+<div id="metrics" class="metrics" hidden></div><p id="prep-summary" class="hint" hidden></p><div class="hint" id="morphem-panel" hidden><span id="morphem-status" role="status" aria-live="polite"></span> <button id="morphem-pause" type="button" class="secondary">Pause features</button><button id="morphem-retry" type="button" class="secondary" hidden>Retry features</button></div><div id="warnings" class="warnings" hidden></div>
 <div class="result-count" id="result-count" role="status" aria-live="polite">No objects sampled yet</div>
 <div class="channel-legend-row"><span class="channel-legend-heading">Channels</span><div id="channel-legend" class="channel-legend"></div></div><details id="whole-preview" class="whole-preview" hidden><summary>Whole image preview</summary><div class="whole-preview-body"><canvas id="whole-preview-canvas" aria-label="Downsampled whole image preview"></canvas><p id="whole-preview-note" class="hint"></p></div></details>
 <div id="image-queue-nav" class="image-queue-nav" hidden><button id="image-prev" type="button" class="secondary">◀ Prev</button><span id="image-queue-position" class="hint"></span><button id="image-next" type="button" class="secondary">Next ▶</button></div>
@@ -113,14 +114,17 @@ const qcCategories = (() => {
 let featurePreparation: Promise<void> = Promise.resolve();
 const morphem = new MorphEmBackground(new MorphEmClient(), (state) => {
   $('#morphem-panel').hidden = state.phase === 'idle';
+  const cpNote = result?.settings.cpFeatures ? 'CP-anywhere object features: ready. ' : '';
   $('#morphem-status').textContent =
-    state.phase === 'complete'
-      ? `MorphEm ready: ${state.completed} objects embedded; features included in CSV/Parquet exports.`
+    cpNote +
+    (state.phase === 'complete'
+      ? `MorphEm: ready (${state.completed} objects embedded; features included in CSV/Parquet exports).`
       : state.phase === 'error'
-        ? `MorphEm unavailable: ${state.error} (${state.completed}/${state.total} ready).`
-        : `MorphEm: embedded ${state.completed}/${state.total} objects${state.phase === 'paused' ? ' · paused' : ' in the background…'}`;
+        ? `MorphEm: unavailable (${state.error}); ${state.completed}/${state.total} embedded.`
+        : `MorphEm: embedding ${state.completed}/${state.total} objects${state.phase === 'paused' ? ' (paused)' : ' in the background…'}`);
   button('morphem-retry').hidden = state.phase !== 'error';
   button('morphem-pause').hidden = state.phase === 'complete' || state.phase === 'error';
+  renderPrepSummary();
 });
 let manuallyPaused = false;
 button('morphem-pause').onclick = () => {
@@ -161,19 +165,22 @@ const voiceNotes = new VoiceNotesPanel($('#voice-notes'), {
     renderGrid();
     if (result && dbReady) {
       const run = result,
-        labelsByCell = new Map<string, string>();
+        labelsByCell = new Map<string, string>(),
+        textByCell = new Map<string, string>();
       for (const cell of run.cells) {
-        if (labelsByCell.has(cell.cell_id)) continue;
         const key = associationKey(contextForCell(cell), cell.cell_id),
           match = notes.find(
             (note) =>
-              note.annotationLabel &&
               note.selectedCellIds.includes(cell.cell_id) &&
               associationKey(note, cell.cell_id) === key,
           );
-        if (match) labelsByCell.set(cell.cell_id, match.annotationLabel!);
+        if (match?.annotationLabel) labelsByCell.set(cell.cell_id, match.annotationLabel);
+        if (match?.text) textByCell.set(cell.cell_id, match.text);
       }
-      void import('./database').then(({ syncLabels }) => syncLabels(run.cells, labelsByCell));
+      void import('./database').then(({ syncLabels, syncVoiceNoteText }) => {
+        void syncLabels(run.cells, labelsByCell);
+        void syncVoiceNoteText(run.cells, textByCell);
+      });
     }
   },
 });
@@ -206,6 +213,14 @@ function select(id: string) {
 }
 function button(id: string) {
   return $<HTMLButtonElement>(`#${id}`);
+}
+/** Persistent confirmation of which local folder is active, visible without
+ * opening the (collapsed-by-default) Settings panel; cleared by clearResults()
+ * for any remote/demo source and re-shown only for an actual folder upload. */
+function showLocalFolder(name?: string): void {
+  const el = $('#local-folder-name');
+  el.hidden = !name;
+  el.textContent = name ? `Folder: ${name}` : '';
 }
 function renderBiology(source: string) {
   const sample = datasetForSource(source);
@@ -262,12 +277,18 @@ function readSettings(): Settings {
 function backendNote() {
   const backend = select('segmentation').value;
   $('#label-field').hidden = backend !== 'labels';
+  $('#cp-anywhere-field').hidden = backend !== 'cp-anywhere';
+  const autoThreshold = select('cpAnywhereThreshold').value === 'auto';
+  select('cpAnywhereUnclump').closest('div')!.hidden = autoThreshold;
+  select('cpAnywhereWatershed').closest('div')!.hidden = autoThreshold;
   $('#backend-note').textContent =
     backend === 'labels'
       ? 'Instance IDs must align with the selected image level and plane.'
       : backend === 'model'
-        ? 'A pretrained 2D nuclei model. Nuclei are not whole-cell boundaries.'
-        : 'Threshold + connected components. A baseline, not validated cell segmentation.';
+        ? 'StarDist DSB2018, a pretrained 2D nuclei model. Nuclei are not whole-cell boundaries.'
+        : backend === 'cp-anywhere'
+          ? 'CellProfiler-compatible nuclei segmentation. "Auto" tries several real threshold/declump/watershed combinations per tile and keeps the best-scoring one (not upstream\'s Python-only AutoSegment, which also quality-gates and offers StarDist/InstanSeg/SplineDist). Whole-cell/cytoplasm segmentation is not yet available in this build.'
+          : 'Threshold + connected components. A baseline, not validated cell segmentation.';
 }
 function setSettingsOpen(open: boolean) {
   const panel = $('#controls-panel'),
@@ -311,7 +332,29 @@ select('preset').value = REFERENCE_POOL.some((s) => s.url === settings.source)
     : datasetForSource(settings.source)?.id === 'idr0033-BR00109990-C2-0'
       ? 'idr0033'
       : 'custom';
-select('segmentation').onchange = backendNote;
+/** A discrete selection (dropdown/checkbox, not free text) changing while a
+ * source is already loaded should refresh the sampled objects right away,
+ * the same way display/view controls already update the mosaic live —
+ * rather than leaving a stale page until the user notices and clicks
+ * "Sample objects" themselves. Typed fields (channels, seed, diameters, …)
+ * are deliberately excluded: re-running mid-edit of a number/text value
+ * would restart work on every partial, often invalid, keystroke. */
+function autoRerun() {
+  if (input('source').value.trim()) start('run');
+}
+select('segmentation').onchange = () => {
+  backendNote();
+  autoRerun();
+};
+select('cpAnywhereThreshold').onchange = () => {
+  backendNote();
+  autoRerun();
+};
+select('cpAnywhereUnclump').onchange = autoRerun;
+select('cpAnywhereWatershed').onchange = autoRerun;
+select('tile').onchange = autoRerun;
+input('excludeEdges').onchange = autoRerun;
+input('cpFeatures').onchange = autoRerun;
 button('new-seed').onclick = () => {
   input('seed').value = crypto.getRandomValues(new Uint32Array(1))[0].toString();
 };
@@ -366,12 +409,12 @@ function renderReadingProgress() {
   const known = p.totalBytes !== null && p.totalBytes > 0 && p.totalBytes >= p.receivedBytes;
   if ((p.active || p.queued) && known) bar.value = p.receivedBytes / p.totalBytes!;
   else bar.removeAttribute('value');
-  const summary = `${byteText(p.receivedBytes)} received${known ? ` / ${byteText(p.totalBytes!)} discovered` : ''} · ${p.active} active · ${p.queued} queued · ${p.completed} requests finished${p.retries ? ` · ${p.retries} retries` : ''}`;
+  const summary = `${byteText(p.receivedBytes)}${known ? ` of ${byteText(p.totalBytes!)}` : ''} received${p.retries ? ', retrying' : ''}`;
   $('#read-summary').textContent = summary;
   bar.setAttribute('aria-valuetext', summary);
-  $('#read-file').textContent = p.files
-    .map((url) => new URL(url).pathname.split('/').slice(-4).join('/'))
-    .join(' · ');
+  $('#read-file').textContent = p.files.length
+    ? `Fetching ${p.files.length} file${p.files.length === 1 ? '' : 's'}…`
+    : '';
 }
 function busy(value: boolean) {
   running = value;
@@ -528,8 +571,11 @@ function filesFromFileList(
 }
 /** No server upload: files are read directly in the browser and opened like any other source.
  * "Existing labels" segmentation would need a second openImageSource call resolved
- * relative to the source URL, which only the HTTP backend supports; local uploads use
- * the pretrained model (or classical baseline, if already selected) instead. */
+ * relative to the source URL, which only the HTTP backend supports; local uploads
+ * default to cp-anywhere (CellProfiler-compatible nuclei segmentation) instead,
+ * since there is no existing/supplied ground truth to fall back on — a real
+ * algorithm run, not a neural-net black box, is the more useful first look for a
+ * freshly uploaded image. Still freely reselectable via the segmentation dropdown. */
 function openLocalImage(label: string, files: Map<string, File>): void {
   if (!files.size) {
     setStatus('No files found in the dropped or selected folder.', true);
@@ -542,13 +588,14 @@ function openLocalImage(label: string, files: Map<string, File>): void {
   settings = {
     ...settings,
     source: `local://${encodeURIComponent(label)}/`,
-    segmentation: settings.segmentation === 'labels' ? 'model' : settings.segmentation,
+    segmentation: settings.segmentation === 'labels' ? 'cp-anywhere' : settings.segmentation,
   };
   fill(settings);
   select('preset').value = 'custom';
   $('#metadata').hidden = true;
   $('#channel-legend').replaceChildren();
   start('run');
+  showLocalFolder(label);
 }
 /** Flat images never run the sampling/segmentation pipeline: no server upload,
  * no pyramid, no objects. "Single image" mode is the only available view. */
@@ -591,7 +638,7 @@ async function openImageQueue(label: string, files: Map<string, File>): Promise<
     setStatus('No PNG/TIFF images found in that folder.', true);
     return;
   }
-  await openImageQueueInternal(entries, label);
+  await openImageQueueInternal(entries, label, true);
 }
 function decodeQueueItem(item: { path: string; file: File }): Promise<FlatImage> {
   setStatus(`Decoding ${item.path}…`);
@@ -611,6 +658,7 @@ function applyDecodedImage(image: FlatImage, item: { path: string }, index: numb
 async function openImageQueueInternal(
   entries: { path: string; file: File }[],
   project: string,
+  isFolder = false,
 ): Promise<void> {
   try {
     const image = await decodeQueueItem(entries[0]);
@@ -640,6 +688,7 @@ async function openImageQueueInternal(
     renderGrid();
     void refreshImageLabels();
     setStatus('');
+    showLocalFolder(isFolder ? project : undefined);
   } catch (e) {
     setStatus(e instanceof Error ? e.message : String(e), true);
   }
@@ -1025,7 +1074,9 @@ function displayMetadata(
       ? 'Exploratory predicted nuclei, not whole-cell boundaries.'
       : settings.segmentation === 'classical'
         ? 'Threshold-connected components, not validated cells.'
-        : 'Archive-supplied instance labels.';
+        : settings.segmentation === 'cp-anywhere'
+          ? 'Exploratory CellProfiler-compatible nuclei, not validated cells.'
+          : 'Archive-supplied instance labels.';
   if (showPlane)
     $('#image-plane').textContent =
       `Selected ${settings.channels.map((c) => metadata.channels[c]?.name ?? `channel ${c}`).join(', ')} · level ${settings.level} · Z ${settings.z} · time ${settings.t}. One plane, not a projection. ${objects}`;
@@ -1058,7 +1109,7 @@ function displayMetadata(
       swatch = document.createElement('i');
     swatch.style.background = '#FFFFFF';
     span.title = `${channel.name}: grayscale display; source metadata color #${channel.color}`;
-    span.append(toggle, swatch, `${i} · ${channel.name}`);
+    span.append(toggle, swatch, channel.name);
     legend.append(span);
   });
 }
@@ -1160,6 +1211,7 @@ $('#settings').onsubmit = (event) => {
 };
 button('inspect').onclick = () => start('inspect');
 function clearResults() {
+  showLocalFolder(undefined);
   selected = undefined;
   multiSelected.clear();
   $('#multi-select-bar').hidden = true;
@@ -1178,6 +1230,7 @@ function clearResults() {
   dbReady = false;
   setExports(false);
   $('#metrics').hidden = true;
+  $('#prep-summary').hidden = true;
   $('#warnings').hidden = true;
   $('#run-details').textContent = 'No completed run.';
   $('#result-count').textContent = 'No completed run';
@@ -1196,12 +1249,54 @@ function setExports(enabled: boolean) {
   for (const id of ['raw', 'mosaic-png', 'manifest']) button(id).disabled = !enabled;
   for (const id of ['csv', 'parquet']) button(id).disabled = !enabled || !dbReady;
 }
+/** Plain-language description of which backend produced the object masks:
+ * just the threshold method name, not cp-anywhere's full declump/watershed
+ * combination (too much detail for a one-line summary; see the Settings
+ * panel's own cp-anywhere fields for that, or segmentation/cp-anywhere.ts). */
+function describeSegmentation(run: RunResult): string {
+  const s = run.settings;
+  if (s.segmentation === 'labels') return 'existing archive labels';
+  if (s.segmentation === 'classical') return 'the classical threshold baseline';
+  if (s.segmentation === 'model') return 'the pretrained nuclei model';
+  const auto = /-auto\(([^/)]+)/.exec(run.model_id)?.[1];
+  return `CP-anywhere (${auto ?? s.cpAnywhereThreshold})`;
+}
+/** One concrete sentence: how objects were found, what was measured on
+ * them, and how many are actually ready to use right now — cp-anywhere's
+ * object features finish synchronously inside the sampling run itself
+ * (pipeline.ts measures them tile-by-tile, before any cell reaches the
+ * mosaic), while MorphEm's deep embeddings always arrive later in the
+ * background; this is why cp-anywhere is reported as ready first and
+ * MorphEm second, matching the real order work actually finishes in. */
+function renderPrepSummary(): void {
+  const run = result,
+    el = $('#prep-summary');
+  if (!run) {
+    el.hidden = true;
+    return;
+  }
+  el.hidden = false;
+  const features = [
+    ...(run.settings.cpFeatures ? ['CP-anywhere object features (ready)'] : []),
+    morphem.state.phase === 'complete'
+      ? 'MorphEm embeddings (ready)'
+      : morphem.state.phase === 'error'
+        ? 'MorphEm embeddings (unavailable)'
+        : morphem.state.phase === 'idle'
+          ? 'MorphEm embeddings (not computed)'
+          : `MorphEm embeddings (${morphem.state.completed}/${morphem.state.total} so far)`,
+  ];
+  el.textContent =
+    `Segmented with ${describeSegmentation(run)}. Featurized with ${features.join(' + ')}. ` +
+    `${run.cells.length} of ${run.settings.target} objects ready.`;
+}
 async function finish(run: RunResult) {
   displayMetadata(run.metadata, run.alignment);
   setViewModeAvailability(true);
   $('#metrics').hidden = false;
   $('#metrics').textContent =
     `${run.cells.length} objects · ${run.tiles.length} tiles · Z ${run.settings.z} · ${(run.stats.bytes / 1048576).toFixed(2)} MiB fetched · ${(run.timings.total / 1000).toFixed(2)} s`;
+  renderPrepSummary();
   $('#warnings').hidden = run.warnings.length === 0;
   $('#warnings').textContent = run.warnings.join(' ');
   $('#run-details').textContent = JSON.stringify(provenance(run), null, 2);
@@ -1500,6 +1595,10 @@ function openInspector(cell: Cell) {
   cell.means.forEach(
     (mean, i) => (entries[`Mean · channel ${cell.channels[i]}`] = mean.toFixed(3)),
   );
+  if (cell.cp_features)
+    entries['CP features'] =
+      `${Object.keys(cell.cp_features).length} CellProfiler features (${cell.cp_features_version}) · AreaShape_Area ${cell.cp_features.AreaShape_Area?.toFixed(1) ?? 'n/a'} · in CSV/Parquet export, or download below`;
+  else entries['CP features'] = 'Not computed (enable "Compute CellProfiler object features")';
   for (const [name, value] of Object.entries(entries)) {
     const dt = document.createElement('dt'),
       dd = document.createElement('dd');
@@ -1584,6 +1683,31 @@ button('inspector-morphem').onclick = () =>
       buttonElement.disabled = false;
       buttonElement.textContent = 'MorphEm features';
     }
+  });
+button('inspector-cp-features').onclick = () =>
+  perform(async () => {
+    if (!selected) return;
+    const cell = selected;
+    if (!cell.cp_features) {
+      setStatus(
+        'No CellProfiler features on this object — enable "Compute CellProfiler object features" in settings and rerun.',
+        true,
+      );
+      return;
+    }
+    const manifest = {
+      cell_id: cell.cell_id,
+      cp_features_version: cell.cp_features_version,
+      segmentation: cell.segmentation,
+      features: cell.cp_features,
+    };
+    download(
+      new TextEncoder().encode(JSON.stringify(manifest, null, 2)),
+      `cp-anywhere-${cell.cell_id}.json`,
+    );
+    setStatus(
+      `CP-anywhere: ${Object.keys(cell.cp_features).length} features (${cell.cp_features_version}); JSON downloaded. Also in every CSV/Parquet export by default.`,
+    );
   });
 async function perform(action: () => Promise<void>) {
   try {

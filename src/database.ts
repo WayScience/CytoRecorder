@@ -38,8 +38,22 @@ async function openDatabase() {
     await connection?.close().catch(() => {});
     await db?.terminate().catch(() => {});
     enginePromise = undefined;
+    // Safari/WebKit's OPFS implementation is unreliable (sync-access-handle
+    // bugs: WICG/file-system-access#412), and this DuckDB-Wasm build mounts
+    // an OPFS-backed home directory unconditionally on every open(), even for
+    // this fully in-memory session that never persists anything there
+    // (duckdb/duckdb-wasm#2302, unresolved upstream as of this pin). The
+    // result is a DOMException named "UnknownError" with a vague message
+    // ("Invalid platform file handle" or "operation failed for an unknown
+    // transient reason") that has nothing to do with our own asset pins.
+    const opfsBug =
+      e instanceof Error &&
+      e.name === 'UnknownError' &&
+      /platform file handle|transient reason/i.test(e.message);
     throw Error(
-      `Cannot start local DuckDB. Run npm run setup:assets and rebuild. ${e instanceof Error ? e.message : e}`,
+      opfsBug
+        ? 'Cannot start local DuckDB: this browser\u2019s Origin Private File System is refusing a file handle (a known Safari/WebKit bug, not caused by this app or its pinned assets). Try Chrome or Firefox, or clear this site\u2019s stored data and reload.'
+        : `Cannot start local DuckDB. Run npm run setup:assets and rebuild. ${e instanceof Error ? e.message : e}`,
     );
   }
 }
@@ -91,7 +105,7 @@ export function loadCells(cells: Cell[]): Promise<boolean> {
         );
       await connection.query('DROP TABLE IF EXISTS labels');
       await connection.query(
-        'CREATE TABLE labels AS SELECT cell_id, CAST(NULL AS VARCHAR) AS annotation_label FROM cells',
+        'CREATE TABLE labels AS SELECT cell_id, CAST(NULL AS VARCHAR) AS annotation_label, CAST(NULL AS VARCHAR) AS voice_note_text FROM cells',
       );
       await connection.query('COMMIT');
       return id === generation;
@@ -114,6 +128,25 @@ export function syncLabels(
     for (const [cellId, label] of labelsByCell)
       await connection.query(
         `UPDATE labels SET annotation_label=${quote(label)} WHERE cell_id=${quote(cellId)}`,
+      );
+    return currentCells === cells;
+  });
+}
+/** Mirrors a cell's latest voice note free text (the local Whisper
+ * transcript, or manually-typed text) into the exportable table,
+ * independent of whether that note also carries a short annotation label;
+ * only into the exact run that supplied these cells. */
+export function syncVoiceNoteText(
+  cells: Cell[],
+  textByCell: ReadonlyMap<string, string>,
+): Promise<boolean> {
+  return enqueue(async () => {
+    if (currentCells !== cells) return false;
+    const { connection } = await database();
+    await connection.query('UPDATE labels SET voice_note_text=NULL');
+    for (const [cellId, text] of textByCell)
+      await connection.query(
+        `UPDATE labels SET voice_note_text=${quote(text)} WHERE cell_id=${quote(cellId)}`,
       );
     return currentCells === cells;
   });
@@ -214,7 +247,7 @@ export function exportTable(
   return enqueue(async () => {
     const { db, connection } = await database();
     const selected = validateSelect(sql);
-    const query = `SELECT selected.*${includeFeatures ? ', features.* EXCLUDE (cell_id)' : ''}, labels.annotation_label
+    const query = `SELECT selected.*${includeFeatures ? ', features.* EXCLUDE (cell_id)' : ''}, labels.annotation_label, labels.voice_note_text
       FROM (${selected}) selected
       ${includeFeatures ? 'LEFT JOIN morphem_features features USING (cell_id)' : ''}
       LEFT JOIN labels USING (cell_id)`;

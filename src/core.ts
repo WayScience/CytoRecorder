@@ -18,7 +18,10 @@ export interface Crop extends Region {
   channels: Pixels[];
 }
 export type ReaderBackend = 'browser' | 'duckdb-zarr';
-export type SegmentBackend = 'labels' | 'model' | 'classical';
+export type SegmentBackend = 'labels' | 'model' | 'classical' | 'cp-anywhere';
+export type CpAnywhereThresholdMethod = 'auto' | 'otsu' | 'otsu3' | 'manual' | 'robust-background';
+export type CpAnywhereUnclumpMethod = 'none' | 'intensity' | 'shape';
+export type CpAnywhereWatershedMethod = 'none' | 'intensity' | 'shape' | 'propagate';
 export interface Settings {
   source: string;
   reader: ReaderBackend;
@@ -43,6 +46,18 @@ export interface Settings {
   manifestVersion: string;
   samplerVersion: string;
   modelVersion: string;
+  /** Compute CellProfiler-compatible object/image features (cp-anywhere's
+   * `measure()`) alongside every segmentation backend's own output. */
+  cpFeatures: boolean;
+  cpAnywhereThreshold: CpAnywhereThresholdMethod;
+  /** Only used when cpAnywhereThreshold === 'manual'; '' otherwise (same
+   * empty-string-sentinel convention as classicalThreshold). */
+  cpAnywhereThresholdValue: string;
+  cpAnywhereUnclump: CpAnywhereUnclumpMethod;
+  cpAnywhereWatershed: CpAnywhereWatershedMethod;
+  cpAnywhereMinDiameter: number;
+  /** 0 means unbounded (mapped to Infinity for cp-anywhere's own config). */
+  cpAnywhereMaxDiameter: number;
 }
 export const DEFAULT_SETTINGS: Settings = {
   source: 'https://livingobjects.ebi.ac.uk/idr/zarr/v0.4/idr0076A/10501752.zarr/',
@@ -68,6 +83,13 @@ export const DEFAULT_SETTINGS: Settings = {
   manifestVersion: '1',
   samplerVersion: 'partition-v1',
   modelVersion: 'stardist-dsb2018-90430209',
+  cpFeatures: true,
+  cpAnywhereThreshold: 'auto',
+  cpAnywhereThresholdValue: '',
+  cpAnywhereUnclump: 'intensity',
+  cpAnywhereWatershed: 'intensity',
+  cpAnywhereMinDiameter: 0,
+  cpAnywhereMaxDiameter: 0,
 };
 export function random(seed: string): () => number {
   let h = 2166136261;
@@ -241,7 +263,7 @@ export function validateSettings(s: Settings): Settings {
     if (!Number.isSafeInteger(s[key]) || s[key] < 0) throw Error(`Invalid ${key}`);
   }
   if (!['browser', 'duckdb-zarr'].includes(s.reader)) throw Error('Invalid reader');
-  if (!['labels', 'model', 'classical'].includes(s.segmentation))
+  if (!['labels', 'model', 'classical', 'cp-anywhere'].includes(s.segmentation))
     throw Error('Invalid segmentation');
   if (!Number.isSafeInteger(s.count) || s.count < 1 || s.count > 32)
     throw Error('Tile count must be between 1 and 32');
@@ -271,6 +293,20 @@ export function validateSettings(s: Settings): Settings {
   if (!s.channels.includes(s.segmentChannel))
     throw Error('Segmentation channel must be selected for display');
   if (s.seed.length > 128 || s.labelPath.length > 2048) throw Error('Seed or label path too long');
+  if (!['otsu', 'otsu3', 'manual', 'robust-background', 'auto'].includes(s.cpAnywhereThreshold))
+    throw Error('Invalid cp-anywhere threshold method');
+  if (s.cpAnywhereThresholdValue !== '' && !Number.isFinite(Number(s.cpAnywhereThresholdValue)))
+    throw Error('Invalid cp-anywhere manual threshold');
+  if (!['none', 'intensity', 'shape'].includes(s.cpAnywhereUnclump))
+    throw Error('Invalid cp-anywhere unclump method');
+  if (!['none', 'intensity', 'shape', 'propagate'].includes(s.cpAnywhereWatershed))
+    throw Error('Invalid cp-anywhere watershed method');
+  if (!Number.isSafeInteger(s.cpAnywhereMinDiameter) || s.cpAnywhereMinDiameter < 0)
+    throw Error('Invalid cp-anywhere min diameter');
+  if (!Number.isSafeInteger(s.cpAnywhereMaxDiameter) || s.cpAnywhereMaxDiameter < 0)
+    throw Error('Invalid cp-anywhere max diameter');
+  if (s.cpAnywhereMaxDiameter > 0 && s.cpAnywhereMaxDiameter < s.cpAnywhereMinDiameter)
+    throw Error('cp-anywhere max diameter must be ≥ min diameter (or 0 for unbounded)');
   return s.reader === 'browser' ? { ...s, reader: 'duckdb-zarr' } : s;
 }
 export function parseSettings(href: string, defaults = DEFAULT_SETTINGS): Settings {
