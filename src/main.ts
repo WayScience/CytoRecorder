@@ -46,8 +46,8 @@ $('#app').innerHTML = `
 <div class="two"><div><label for="display-low">Low</label><input id="display-low" type="number" value="0" step="any"></div><div><label for="display-high">High</label><input id="display-high" type="number" value="25000" step="any"></div></div>
 <div class="two"><label class="check"><input id="overlay" type="checkbox"> Outlines</label><label class="check"><input id="context" type="checkbox" checked> Context</label></div>
 </aside>
-<section class="workspace" aria-label="Object mosaic"><section id="image-biology" aria-label="Biological context"><h1 id="image-title"></h1><p id="local-folder-name" class="hint" hidden></p><p id="image-description"></p><p id="image-attribution"></p><p id="image-plane" class="hint"></p></section><div class="mosaic-header"><div class="mosaic-actions"><button id="controls-toggle" type="button" class="secondary" aria-controls="controls-panel" aria-expanded="false" aria-label="Show settings"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><line x1="2" y1="4" x2="14" y2="4"></line><circle cx="6" cy="4" r="1.6" fill="currentColor" stroke="none"></circle><line x1="2" y1="8" x2="14" y2="8"></line><circle cx="10" cy="8" r="1.6" fill="currentColor" stroke="none"></circle><line x1="2" y1="12" x2="14" y2="12"></line><circle cx="5" cy="12" r="1.6" fill="currentColor" stroke="none"></circle></svg><span>Settings</span></button><button id="shuffle" type="button" class="primary"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="2.5"></rect><circle cx="5.5" cy="5.5" r="1" fill="currentColor" stroke="none"></circle><circle cx="10.5" cy="10.5" r="1" fill="currentColor" stroke="none"></circle><circle cx="8" cy="8" r="1" fill="currentColor" stroke="none"></circle></svg><span>Random image</span></button><button id="upload" type="button" class="secondary"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d="M8 10V2M8 2L5 5M8 2l3 3" stroke-linecap="round" stroke-linejoin="round"></path><path d="M2 11v2a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-2"></path></svg><span>Upload folder</span></button><input id="upload-input" type="file" webkitdirectory multiple hidden aria-hidden="true" tabindex="-1"><button id="upload-image" type="button" class="secondary"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d="M8 10V2M8 2L5 5M8 2l3 3" stroke-linecap="round" stroke-linejoin="round"></path><path d="M2 11v2a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-2"></path></svg><span>Upload image (PNG/TIFF)</span></button><input id="upload-image-input" type="file" accept=".png,.tif,.tiff,image/png,image/tiff" hidden aria-hidden="true" tabindex="-1"></div>
-<div class="view-mode-toggle" role="group" aria-label="View mode"><button id="mode-objects" type="button" class="secondary" aria-pressed="true">Single objects</button><button id="mode-image" type="button" class="secondary" aria-pressed="false">Single image</button></div><div class="mosaic-scale"><label for="size">Tile size</label><input id="size" type="range" min="56" max="260" value="112" aria-label="Mosaic tile size"></div></div>
+<section class="workspace" aria-label="Object mosaic"><section id="image-biology" aria-label="Biological context"><h1 id="image-title"></h1><p id="local-folder-name" class="hint" hidden></p><p id="image-description"></p><p id="image-attribution"></p><p id="image-plane" class="hint"></p></section><div class="mosaic-header"><div class="mosaic-actions"><button id="controls-toggle" type="button" class="secondary" aria-controls="controls-panel" aria-expanded="false" aria-label="Show settings"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><line x1="2" y1="4" x2="14" y2="4"></line><circle cx="6" cy="4" r="1.6" fill="currentColor" stroke="none"></circle><line x1="2" y1="8" x2="14" y2="8"></line><circle cx="10" cy="8" r="1.6" fill="currentColor" stroke="none"></circle><line x1="2" y1="12" x2="14" y2="12"></line><circle cx="5" cy="12" r="1.6" fill="currentColor" stroke="none"></circle></svg><span>Settings</span></button><button id="shuffle" type="button" class="primary"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="2.5"></rect><circle cx="5.5" cy="5.5" r="1" fill="currentColor" stroke="none"></circle><circle cx="10.5" cy="10.5" r="1" fill="currentColor" stroke="none"></circle><circle cx="8" cy="8" r="1" fill="currentColor" stroke="none"></circle></svg><span>Random image</span></button><button id="upload" type="button" class="secondary"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d="M8 10V2M8 2L5 5M8 2l3 3" stroke-linecap="round" stroke-linejoin="round"></path><path d="M2 11v2a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-2"></path></svg><span>Upload folder</span></button><input id="upload-input" type="file" webkitdirectory multiple hidden aria-hidden="true" tabindex="-1"><button id="upload-image" type="button" class="secondary"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d="M8 10V2M8 2L5 5M8 2l3 3" stroke-linecap="round" stroke-linejoin="round"></path><path d="M2 11v2a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-2"></path></svg><span>Upload image (PNG/TIFF)</span></button><input id="upload-image-input" type="file" accept=".png,.tif,.tiff,image/png,image/tiff" hidden aria-hidden="true" tabindex="-1"><div class="mosaic-scale"><label for="size">Tile size</label><input id="size" type="range" min="56" max="260" value="112" aria-label="Mosaic tile size"></div></div>
+<div class="view-mode-toggle" role="group" aria-label="View mode"><button id="mode-objects" type="button" class="secondary" aria-pressed="true">Single objects</button><button id="mode-image" type="button" class="secondary" aria-pressed="false">Single image</button></div></div>
 <div id="status" class="status" role="status" aria-live="polite" hidden></div><div id="reading-progress" class="reading-progress" hidden><div class="reading-heading"><span>Downloading image &amp; label data</span><span id="read-elapsed">0.0 s</span></div><progress id="progress" max="1" aria-label="Image and label download progress" aria-describedby="read-summary" title="Download totals cover discovered requests, not an estimated overall job size"></progress><div id="read-summary" class="read-summary">Waiting for the source…</div><div id="read-file" class="read-file"></div></div>
 <div id="metrics" class="metrics" hidden></div><p id="prep-summary" class="hint" hidden></p><div class="hint" id="morphem-panel" hidden><span id="morphem-status" role="status" aria-live="polite"></span> <button id="morphem-pause" type="button" class="secondary">Pause features</button><button id="morphem-retry" type="button" class="secondary" hidden>Retry features</button></div><div id="warnings" class="warnings" hidden></div>
 <div class="result-count" id="result-count" role="status" aria-live="polite">No objects sampled yet</div>
@@ -773,6 +773,14 @@ const IMAGE_THUMB_SIZE = 256;
  * `.annotated` treatment). */
 const multiSelectedImages = new Set<number>();
 let imageLabelsByPath = new Map<string, string>();
+/** Toggles one image's batch-selection state (shared by the tile's own
+ * click and its corner checkbox, so both do the same thing). */
+function toggleImageSelection(index: number): void {
+  if (multiSelectedImages.has(index)) multiSelectedImages.delete(index);
+  else multiSelectedImages.add(index);
+  renderGrid();
+  renderImageSelectBar();
+}
 function imageSelectedTileToggle(index: number, path: string): HTMLButtonElement {
   const toggle = document.createElement('button');
   toggle.type = 'button';
@@ -788,10 +796,7 @@ function imageSelectedTileToggle(index: number, path: string): HTMLButtonElement
     '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 8.5l3 3 7-7"/></svg>';
   toggle.onclick = (event) => {
     event.stopPropagation();
-    if (multiSelectedImages.has(index)) multiSelectedImages.delete(index);
-    else multiSelectedImages.add(index);
-    renderGrid();
-    renderImageSelectBar();
+    toggleImageSelection(index);
   };
   return toggle;
 }
@@ -954,11 +959,29 @@ function renderImageTiles(): void {
       );
       const caption = document.createElement('span');
       caption.textContent = item.path.split('/').pop() ?? item.path;
-      tile.append(canvas, caption, imageSelectedTileToggle(index, item.path));
-      tile.onclick = () => {
+      caption.className = 'image-tile-open';
+      caption.setAttribute('role', 'button');
+      caption.setAttribute('tabindex', '0');
+      caption.title = `Open ${item.path}`;
+      caption.setAttribute('aria-label', `Open ${item.path} for whole-image quality labeling`);
+      const openImage = (event: Event) => {
+        event.stopPropagation();
         viewMode = 'image';
         void loadQueueImage(index);
       };
+      caption.onclick = openImage;
+      caption.onkeydown = (event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          openImage(event);
+        }
+      };
+      tile.append(canvas, caption, imageSelectedTileToggle(index, item.path));
+      // Clicking the tile itself selects it (border highlight) for batch
+      // labeling in the sidebar; it never jumps to the large single-image
+      // view on its own — use the filename caption or the "Single image"
+      // mode to open one image at a time.
+      tile.onclick = () => toggleImageSelection(index);
       grid.append(tile);
     }
 }
@@ -1018,7 +1041,7 @@ function applyViewMode(): void {
     qualityPanel.setImage(undefined);
     if (queueTiled) {
       $('#result-count').textContent =
-        `${imageQueue.length} local image${imageQueue.length === 1 ? '' : 's'} · click one to open it for labeling`;
+        `${imageQueue.length} local image${imageQueue.length === 1 ? '' : 's'} · click a tile to select it, or its filename to open it`;
       renderImageSelectBar();
     }
   }

@@ -659,6 +659,15 @@ progress {
 .object-tile:focus span {
   opacity: 1;
 }
+.image-tile-open {
+  cursor: pointer;
+  z-index: 1;
+}
+.image-tile-open:hover,
+.image-tile-open:focus {
+  text-decoration: underline;
+  opacity: 1;
+}
 .empty {
   position: absolute;
   inset: 0;

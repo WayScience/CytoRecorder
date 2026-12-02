@@ -117,8 +117,18 @@ test('a local folder of PNG/TIFF images opens as a tiled overview and labels flo
     )
     .toBe(true);
 
-  // Clicking a tile opens that image in single-image mode, where the QC panel binds to it.
-  await page.locator('#mosaic button.image-tile').first().click();
+  // Clicking a tile just selects it (border highlight), it does not jump
+  // to the large single-image view.
+  const firstTile = page.locator('#mosaic button.image-tile').first();
+  await firstTile.click();
+  await expect(page.locator('#quality-panel')).toBeHidden();
+  await expect(firstTile).toHaveClass(/multi-selected/);
+  await firstTile.click(); // toggle back off
+  await expect(firstTile).not.toHaveClass(/multi-selected/);
+
+  // Opening a specific image for whole-image QC is a deliberate action on
+  // its filename, not an accident of selecting it.
+  await firstTile.getByRole('button', { name: /Open .* for whole-image/ }).click();
   await expect(page.locator('#quality-panel')).toBeVisible();
   await expect(page.locator('#image-queue-position')).toHaveText('1 of 2');
   const firstPath = await page.locator('#qc-path').textContent();
@@ -239,7 +249,10 @@ test('batch quality labeling from the tiled overview labels several images at on
     .getByRole('button', { name: /Deselect .* for batch/ })
     .click();
   await expect(page.locator('#image-select-labels')).toBeHidden();
-  await tiles.first().click();
+  await tiles
+    .first()
+    .getByRole('button', { name: /Open .* for whole-image/ })
+    .click();
   await expect(page.locator('#quality-panel')).toBeVisible();
   await expect(page.locator('#qc-count')).toContainText('2 quality labels');
   await expect(page.locator('#qc-status')).toContainText('Saved "Out-of-focus" by Alice');
