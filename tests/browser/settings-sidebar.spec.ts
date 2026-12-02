@@ -4,6 +4,9 @@ test('display controls live in the collapsed settings sidebar', async ({ page, c
   await installIdrFixtures(context);
   await page.goto(idrUrl('/'));
   await expect(page.locator('#result-count')).toHaveText('100 of 100 objects', { timeout: 15000 });
+  // The mosaic scale slider is a quick, always-visible control, not tucked
+  // behind "Show settings" like the rest of the display controls.
+  await expect(page.locator('#size')).toBeVisible();
   for (const id of [
     'sort',
     'filter-area',
@@ -13,10 +16,10 @@ test('display controls live in the collapsed settings sidebar', async ({ page, c
     'contrast',
     'display-low',
     'display-high',
-    'size',
   ])
     await expect(page.locator('#' + id)).toBeHidden();
   await page.getByRole('button', { name: 'Show settings', exact: true }).click();
+  await expect(page.locator('#size')).toBeVisible();
   for (const id of [
     'sort',
     'filter-area',
@@ -26,7 +29,6 @@ test('display controls live in the collapsed settings sidebar', async ({ page, c
     'contrast',
     'display-low',
     'display-high',
-    'size',
   ])
     await expect(page.locator('#' + id)).toBeVisible();
 });

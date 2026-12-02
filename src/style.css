@@ -170,6 +170,17 @@ main.image-sidebar-open:not(.settings-collapsed) {
   gap: 8px;
   margin: 0 0 14px;
 }
+.mosaic-scale {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.mosaic-scale input[type='range'] {
+  width: 120px;
+}
 .view-mode-toggle button[aria-pressed='true'] {
   background: var(--accent);
   color: var(--ink);
