@@ -141,6 +141,12 @@ main {
 main.settings-collapsed {
   grid-template-columns: minmax(0, 1fr);
 }
+main.image-sidebar-open {
+  grid-template-columns: minmax(0, 1fr) 300px;
+}
+main.image-sidebar-open:not(.settings-collapsed) {
+  grid-template-columns: 340px minmax(0, 1fr) 300px;
+}
 .controls-heading {
   display: flex;
   align-items: center;
@@ -189,6 +195,38 @@ main.settings-collapsed {
 .controls {
   padding: 30px 26px 35px;
   border-right: 1px solid var(--line);
+}
+.image-select-sidebar {
+  padding: 24px 20px;
+  border-left: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  align-self: start;
+  position: sticky;
+  top: 0;
+}
+.image-select-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.image-select-sidebar .quality-labels {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.image-select-sidebar .quality-labels[hidden],
+.image-select-actions[hidden] {
+  display: none;
+}
+.image-select-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 .section-label {
   font:

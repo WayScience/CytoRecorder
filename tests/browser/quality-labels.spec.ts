@@ -159,10 +159,24 @@ test('batch quality labeling from the tiled overview labels several images at on
 
   await page.locator('#upload-input').setInputFiles(imageQueueFolder);
   await expect(page.locator('#image-queue-nav')).toBeHidden();
-  await expect(page.locator('#image-select-bar')).toBeHidden();
+  // The sidebar is always there once a folder is loaded, ready to use, but
+  // its label buttons stay hidden until something is actually selected.
+  await expect(page.locator('#image-select-bar')).toBeVisible();
+  await expect(page.locator('#image-select-count')).toHaveText('2 images loaded');
+  await expect(page.locator('#image-select-labels')).toBeHidden();
 
-  // Select both tiles with their corner toggles; the batch bar appears.
+  // "Select all" picks up every tile at once without touching checkboxes.
+  await page.locator('#image-select-all').click();
+  await expect(page.locator('#image-select-count')).toHaveText('2 images selected');
+  await expect(page.locator('#image-select-all')).toHaveText('Select none');
+  await expect(page.locator('#image-select-labels')).toBeVisible();
   const tiles = page.locator('#mosaic button.image-tile');
+  await expect(page.locator('#mosaic button.image-tile.multi-selected')).toHaveCount(2);
+  await page.locator('#image-select-all').click(); // back to none, for the manual-toggle path below
+  await expect(page.locator('#image-select-count')).toHaveText('2 images loaded');
+
+  // Select both tiles with their corner toggles; selection is now visible
+  // on the tiles themselves, not just the sidebar's count.
   await tiles
     .nth(0)
     .getByRole('button', { name: /Select .* for batch/ })
@@ -173,6 +187,7 @@ test('batch quality labeling from the tiled overview labels several images at on
     .click();
   await expect(page.locator('#image-select-bar')).toBeVisible();
   await expect(page.locator('#image-select-count')).toHaveText('2 images selected');
+  await expect(page.locator('#mosaic button.image-tile.multi-selected')).toHaveCount(2);
   // The batch bar shares the QC panel's persisted annotator identity.
   await page.locator('#image-select-annotator').fill('Alice');
   await page
@@ -182,8 +197,10 @@ test('batch quality labeling from the tiled overview labels several images at on
   await expect(page.locator('#image-select-status')).toHaveText(
     'Saved "Out-of-focus" for 2 images.',
   );
-  // Selection cleared after applying; labeled tiles wear the .annotated badge.
-  await expect(page.locator('#image-select-bar')).toBeHidden();
+  // Selection cleared after applying (sidebar stays, label buttons hide);
+  // labeled tiles wear the .annotated badge.
+  await expect(page.locator('#image-select-bar')).toBeVisible();
+  await expect(page.locator('#image-select-labels')).toBeHidden();
   const badges = await page.locator('#mosaic button.image-tile.annotated').count();
   expect(badges).toBe(2);
 
@@ -193,7 +210,7 @@ test('batch quality labeling from the tiled overview labels several images at on
     .first()
     .getByRole('button', { name: /Select .* for batch/ })
     .click();
-  await expect(page.locator('#image-select-bar')).toBeVisible();
+  await expect(page.locator('#image-select-labels')).toBeVisible();
   await page.locator('#image-select-export').click();
   await expect
     .poll(
@@ -221,7 +238,7 @@ test('batch quality labeling from the tiled overview labels several images at on
     .first()
     .getByRole('button', { name: /Deselect .* for batch/ })
     .click();
-  await expect(page.locator('#image-select-bar')).toBeHidden();
+  await expect(page.locator('#image-select-labels')).toBeHidden();
   await tiles.first().click();
   await expect(page.locator('#quality-panel')).toBeVisible();
   await expect(page.locator('#qc-count')).toContainText('2 quality labels');

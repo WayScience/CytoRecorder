@@ -55,11 +55,11 @@ $('#app').innerHTML = `
 <div class="channel-legend-row"><span class="channel-legend-heading">Channels</span><div id="channel-legend" class="channel-legend"></div></div><details id="whole-preview" class="whole-preview" hidden><summary>Whole image preview</summary><div class="whole-preview-body"><canvas id="whole-preview-canvas" aria-label="Downsampled whole image preview"></canvas><p id="whole-preview-note" class="hint"></p></div></details>
 <div id="image-queue-nav" class="image-queue-nav" hidden><button id="image-prev" type="button" class="secondary">◀ Prev</button><span id="image-queue-position" class="hint"></span><button id="image-next" type="button" class="secondary">Next ▶</button></div>
 <div id="multi-select-bar" class="multi-select-bar" hidden><span id="multi-select-count"></span><button id="multi-select-annotate" type="button" class="primary">Annotate selected</button><button id="multi-select-clear" type="button" class="secondary">Clear selection</button></div>
-<div id="image-select-bar" class="multi-select-bar image-select-bar" hidden><span id="image-select-count"></span><input id="image-select-annotator" type="text" maxlength="500" placeholder="Your name" aria-label="Annotator name for batch quality labels"><div id="image-select-labels" class="quality-labels"></div><span id="image-select-status" class="hint" role="status" aria-live="polite"></span><button id="image-select-export" type="button" class="secondary">Export CSV</button><button id="image-select-clear" type="button" class="secondary">Clear selection</button></div>
 <div id="mosaic-scroll" class="mosaic-scroll" tabindex="0" aria-label="Scrollable single-object mosaic"><div id="empty" class="empty"><span class="empty-glyph" aria-hidden="true">▦</span><p>Small samples.<br>Unexpected details.</p><span>Choose a source, a plane, and a seed.</span></div><div id="mosaic" role="grid" aria-label="Single-object image crops"></div></div>
 <div class="mosaic-caption">Each tile is one object-centered crop, shown in grayscale with a green outline on the focused instance. Click or press Enter to inspect. A blue tile border means it already has a saved note. Use the corner checkbox to select several objects for one batch voice note. Display contrast is per crop; means are measured on raw pixels.</div>
 <p class="credit" id="credit">Default: IDR0076, Ali et al., CC BY 4.0. Verified 2D tissue cell labels. Display override: channel 42, DNA1-191Ir. Images hosted by IDR / EMBL-EBI.</p><div class="export-row"><span>Export this view</span><button id="csv" class="secondary" disabled>CSV</button><button id="parquet" class="secondary" disabled>Parquet</button><button id="raw" class="secondary" disabled>Native crops ZIP</button><button id="mosaic-png" class="secondary" disabled>Mosaic PNG</button><button id="manifest" class="secondary" disabled>Run JSON</button></div>
-<section id="voice-notes" aria-label="Local voice notes"></section><section id="quality-panel" aria-label="Whole-image quality annotation" hidden></section><pre id="run-details" hidden>No run yet.</pre></section></main>
+<section id="voice-notes" aria-label="Local voice notes"></section><section id="quality-panel" aria-label="Whole-image quality annotation" hidden></section><pre id="run-details" hidden>No run yet.</pre></section>
+<aside id="image-select-bar" class="image-select-sidebar" aria-label="Batch image quality labeling" hidden><div class="image-select-heading"><span id="image-select-count"></span><button id="image-select-all" type="button" class="secondary">Select all</button></div><input id="image-select-annotator" type="text" maxlength="500" placeholder="Your name" aria-label="Annotator name for batch quality labels"><div id="image-select-labels" class="quality-labels"></div><span id="image-select-status" class="hint" role="status" aria-live="polite"></span><div class="image-select-actions"><button id="image-select-export" type="button" class="secondary">Export CSV</button><button id="image-select-clear" type="button" class="secondary">Clear selection</button></div></aside></main>
 <dialog id="about"><div class="dialog-head"><h2>About</h2><button id="close-about" class="secondary" aria-label="Close about dialog">Close ×</button></div><p>CytoRecorder samples single-plane, single-object crops from large OME-NGFF / IDR microscopy images, directly in the browser. No image data is uploaded to a server.</p><p class="about-tech">Built with <a href="https://ngff.openmicroscopy.org/" target="_blank" rel="noopener">OME-NGFF / OME-Zarr</a>, the chunked, cloud-native image format read here; <a href="https://github.com/xqlsystems/duckdb-zarr" target="_blank" rel="noopener">DuckDB-Zarr</a>, which decodes original Zarr chunks and reads image and label pixels through SQL in WASM, with bounded browser downloads feeding complete single-chunk in-memory views and preserved source coordinates; <a href="https://duckdb.org/docs/api/wasm/overview" target="_blank" rel="noopener">DuckDB-WASM</a>, the local SQL engine behind the CSV/Parquet export; <a href="https://onnxruntime.ai/docs/tutorials/web/" target="_blank" rel="noopener">ONNX Runtime Web</a>, which runs the pretrained StarDist nuclei model client-side; <a href="https://huggingface.co/docs/transformers.js" target="_blank" rel="noopener">Transformers.js</a> and <a href="https://huggingface.co/onnx-community/whisper-tiny.en" target="_blank" rel="noopener">Whisper Tiny English</a> for optional local voice transcription in a dedicated worker — model downloads happen on first transcription, not page load, and notes are saved only in this browser’s IndexedDB with audio never stored or uploaded; <a href="https://github.com/101arrowz/fflate" target="_blank" rel="noopener">fflate</a> for native-crop ZIP archive export; and <a href="https://vite.dev/" target="_blank" rel="noopener">Vite</a> plus <a href="https://www.typescriptlang.org/" target="_blank" rel="noopener">TypeScript</a> for build tooling and app code.</p><p class="hint">Source: <a href="https://github.com/WayScience/CytoRecorder" target="_blank" rel="noopener">github.com/WayScience/CytoRecorder</a></p></dialog>`;
 const archiveDiscovery = new LiveImageDiscovery();
 let discoveryAbort: AbortController | undefined;
@@ -798,17 +798,26 @@ function imageSelectedTileToggle(index: number, path: string): HTMLButtonElement
 }
 function renderImageSelectBar(): void {
   const bar = $('#image-select-bar'),
-    show = viewMode === 'objects' && imageQueue.length > 0 && multiSelectedImages.size > 0;
+    show = viewMode === 'objects' && imageQueue.length > 0;
   bar.hidden = !show;
+  $('main').classList.toggle('image-sidebar-open', show);
   if (!show) return;
   // Keep the batch-bar annotator in step with the panel's (persisted) one
   // without clobbering a name the person is currently typing here.
   const annotator = $<HTMLInputElement>('#image-select-annotator');
   if (!annotator.matches(':focus')) annotator.value = qualityPanel.annotator();
   $('#image-select-count').textContent =
-    multiSelectedImages.size === 1
-      ? '1 image selected'
-      : `${multiSelectedImages.size} images selected`;
+    multiSelectedImages.size === 0
+      ? `${imageQueue.length} image${imageQueue.length === 1 ? '' : 's'} loaded`
+      : multiSelectedImages.size === 1
+        ? '1 image selected'
+        : `${multiSelectedImages.size} images selected`;
+  button('image-select-all').textContent =
+    multiSelectedImages.size >= imageQueue.length ? 'Select none' : 'Select all';
+  const labels = $('#image-select-labels'),
+    actions = $('.image-select-actions');
+  labels.hidden = multiSelectedImages.size === 0;
+  actions.hidden = multiSelectedImages.size === 0;
 }
 async function refreshImageLabels(): Promise<void> {
   try {
@@ -852,6 +861,12 @@ function buildImageSelectBar(): void {
     labels.append(b);
   }
   button('image-select-export').onclick = () => void perform(() => qualityPanel.exportCsv());
+  button('image-select-all').onclick = () => {
+    if (multiSelectedImages.size >= imageQueue.length) multiSelectedImages.clear();
+    else imageQueue.forEach((_, i) => multiSelectedImages.add(i));
+    renderGrid();
+    renderImageSelectBar();
+  };
   button('image-select-clear').onclick = () => {
     multiSelectedImages.clear();
     $('#image-select-status').textContent = '';
@@ -933,6 +948,7 @@ function renderImageTiles(): void {
       }
       const label = imageLabelsByPath.get(item.path);
       tile.classList.toggle('annotated', Boolean(label));
+      tile.classList.toggle('multi-selected', multiSelectedImages.has(index));
       tile.setAttribute(
         'aria-label',
         `Image ${item.path}, ${index + 1} of ${imageQueue.length}${label ? `, labeled ${label}` : ''}`,
@@ -1224,6 +1240,7 @@ function clearResults() {
   imageThumbGeneration++;
   multiSelectedImages.clear();
   imageLabelsByPath = new Map();
+  renderImageSelectBar();
   result = undefined;
   morphem.stop();
   visible = [];
