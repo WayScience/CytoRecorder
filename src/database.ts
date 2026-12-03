@@ -239,6 +239,36 @@ async function ensureParquet() {
   }));
 }
 let exportId = 0;
+/** Exports plain string rows (e.g. whole-image quality labels) with no link to
+ * the object `cells` table, so it works with only a folder of images loaded.
+ * An empty row list still yields a valid file with the header/columns. */
+export function exportRecords(
+  rows: Record<string, string>[],
+  columns: readonly string[],
+  format: 'csv' | 'parquet',
+): Promise<Uint8Array> {
+  return enqueue(async () => {
+    const { db, connection } = await database();
+    const id = ++exportId,
+      table = `export_records_${id}`,
+      name = `cytorecorder-records-${id}.${format}`;
+    if (format === 'parquet') await ensureParquet();
+    try {
+      await connection.query(
+        `CREATE TEMP TABLE ${table}(${columns.map((column) => `"${column}" VARCHAR`).join(', ')})`,
+      );
+      if (rows.length)
+        await connection.insertArrowTable(tableFromJSON(rows), { name: table, create: false });
+      await connection.query(
+        `COPY (SELECT * FROM ${table}) TO '${name}' (FORMAT ${format.toUpperCase()}${format === 'csv' ? ', HEADER TRUE' : ''})`,
+      );
+      return await db.copyFileToBuffer(name);
+    } finally {
+      await db.dropFile(name).catch(() => {});
+      await connection.query(`DROP TABLE IF EXISTS ${table}`).catch(() => {});
+    }
+  });
+}
 export function exportTable(
   sql: string,
   format: 'csv' | 'parquet',

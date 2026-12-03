@@ -66,15 +66,29 @@ function csvField(value: string): string {
 }
 
 /** Columns match the issue verbatim: image path, project, annotator, quality label. */
+export const QUALITY_LABEL_COLUMNS = [
+  'image_path',
+  'project',
+  'annotator',
+  'quality_label',
+  'created_at',
+  'updated_at',
+] as const;
+
+/** The same records as the CSV, as column-keyed rows (used for Parquet). */
+export function qualityLabelRows(labels: QualityLabel[]): Record<string, string>[] {
+  return labels.map((l) => ({
+    image_path: l.imagePath,
+    project: l.project,
+    annotator: l.annotator,
+    quality_label: l.qualityLabel,
+    created_at: l.createdAt,
+    updated_at: l.updatedAt,
+  }));
+}
+
 export function exportQualityLabelsCsv(labels: QualityLabel[]): string {
-  const header = [
-    'image_path',
-    'project',
-    'annotator',
-    'quality_label',
-    'created_at',
-    'updated_at',
-  ];
+  const header = [...QUALITY_LABEL_COLUMNS];
   const rows = labels.map((l) =>
     [l.imagePath, l.project, l.annotator, l.qualityLabel, l.createdAt, l.updatedAt]
       .map(csvField)

@@ -234,6 +234,18 @@ main.image-sidebar-open:not(.settings-collapsed) {
 .image-select-actions[hidden] {
   display: none;
 }
+.image-select-export {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.image-select-export-buttons {
+  display: flex;
+  gap: 6px;
+}
+.image-select-export-buttons button {
+  flex: 1;
+}
 .image-select-actions {
   display: flex;
   flex-direction: column;

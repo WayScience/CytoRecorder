@@ -5,7 +5,9 @@ import {
   createQualityLabel,
   DEFAULT_QUALITY_CATEGORIES,
   exportQualityLabelsCsv,
+  QUALITY_LABEL_COLUMNS,
   qualityLabelId,
+  qualityLabelRows,
   QualityLabelStore,
 } from './store';
 import type { QualityLabel } from './types';
@@ -52,7 +54,7 @@ export class QualityPanel {
     this.projectInput.value = localStorage.getItem(PROJECT_KEY) ?? '';
     this.projectInput.oninput = () => localStorage.setItem(PROJECT_KEY, this.projectInput.value);
     this.renderCategoryButtons();
-    host.querySelector<HTMLButtonElement>('#qc-export')!.onclick = () => void this.exportCsv();
+    host.querySelector<HTMLButtonElement>('#qc-export')!.onclick = () => void this.exportAll('csv');
     void this.updateCount();
   }
 
@@ -131,8 +133,10 @@ export class QualityPanel {
     return items.length;
   }
 
-  exportCsv(): Promise<void> {
-    return this.exportCsvInternal();
+  /** Exports every saved label in this browser (never just a selection) and
+   * returns a one-line result message, also shown in this panel's status. */
+  exportAll(format: 'csv' | 'parquet' = 'csv'): Promise<string> {
+    return this.exportAllInternal(format);
   }
 
   /** Switches the panel to a newly shown whole image; undefined disables it
@@ -199,16 +203,31 @@ export class QualityPanel {
     }
   }
 
-  private async exportCsvInternal(): Promise<void> {
+  private async exportAllInternal(format: 'csv' | 'parquet'): Promise<string> {
+    let message: string;
     try {
-      const all = await this.store.list(),
-        csv = exportQualityLabelsCsv(all),
-        bytes = new TextEncoder().encode(csv);
-      if (await this.saveViaPicker(bytes, all.length)) return;
-      download(bytes, 'quality-labels.csv', 'text/csv');
+      const all = await this.store.list();
+      const bytes =
+        format === 'csv'
+          ? new TextEncoder().encode(exportQualityLabelsCsv(all))
+          : await (
+              await import('../database')
+            ).exportRecords(qualityLabelRows(all), QUALITY_LABEL_COLUMNS, 'parquet');
+      const saved = await this.saveViaPicker(bytes, all.length, format);
+      if (saved !== undefined) message = saved;
+      else {
+        download(
+          bytes,
+          format === 'csv' ? 'quality-labels.csv' : 'quality_labels.parquet',
+          format === 'csv' ? 'text/csv' : 'application/vnd.apache.parquet',
+        );
+        message = `Downloaded ${all.length} quality label(s) as ${format.toUpperCase()}.`;
+      }
     } catch (e) {
-      this.statusEl.textContent = e instanceof Error ? e.message : String(e);
+      message = e instanceof Error ? e.message : String(e);
     }
+    this.statusEl.textContent = message;
+    return message;
   }
 
   /** File System Access API: a native Save-As dialog with a suggested
@@ -217,8 +236,13 @@ export class QualityPanel {
    * separate move-from-Downloads step. Returns false (never throws) when
    * the API is unavailable (Firefox, older Safari) so the caller falls back
    * to the plain download; a user-cancelled picker also counts as handled,
-   * not a failure, since nothing was supposed to be written. */
-  private async saveViaPicker(bytes: Uint8Array, count: number): Promise<boolean> {
+   * not a failure, since nothing was supposed to be written. Returns the
+   * result message when handled (empty when cancelled), else undefined. */
+  private async saveViaPicker(
+    bytes: Uint8Array,
+    count: number,
+    format: 'csv' | 'parquet',
+  ): Promise<string | undefined> {
     const picker = (
       window as Window & {
         showSaveFilePicker?: (options: {
@@ -227,20 +251,27 @@ export class QualityPanel {
         }) => Promise<FileSystemFileHandle>;
       }
     ).showSaveFilePicker;
-    if (!picker) return false;
+    if (!picker) return undefined;
     try {
       const handle = await picker({
-        suggestedName: 'quality_labels.csv',
-        types: [{ description: 'CSV', accept: { 'text/csv': ['.csv'] } }],
+        suggestedName: `quality_labels.${format}`,
+        types:
+          format === 'csv'
+            ? [{ description: 'CSV', accept: { 'text/csv': ['.csv'] } }]
+            : [
+                {
+                  description: 'Parquet',
+                  accept: { 'application/vnd.apache.parquet': ['.parquet'] },
+                },
+              ],
       });
       const writable = await handle.createWritable();
       await writable.write(new Uint8Array(bytes));
       await writable.close();
-      this.statusEl.textContent = `Saved ${count} quality label(s) to ${handle.name}.`;
-      return true;
+      return `Saved ${count} quality label(s) to ${handle.name}.`;
     } catch (e) {
-      if (e instanceof DOMException && e.name === 'AbortError') return true; // user cancelled
-      return false; // any other failure: fall back to a plain download
+      if (e instanceof DOMException && e.name === 'AbortError') return ''; // user cancelled
+      return undefined; // any other failure: fall back to a plain download
     }
   }
 

@@ -222,11 +222,9 @@ test('batch quality labeling from the tiled overview labels several images at on
 
   // The batch Export CSV button captures both records through the real
   // picker boundary (stubbed), same bytes the single-image panel exports.
-  await tiles
-    .first()
-    .getByRole('button', { name: /Select .* for batch/ })
-    .click();
-  await expect(page.locator('#image-select-labels')).toBeVisible();
+  // Nothing is selected now, and export is still right there.
+  await expect(page.locator('#image-select-labels')).toBeHidden();
+  await expect(page.locator('#image-select-export')).toBeVisible();
   await page.locator('#image-select-export').click();
   await expect
     .poll(
@@ -249,12 +247,6 @@ test('batch quality labeling from the tiled overview labels several images at on
   expect(rows).toHaveLength(3);
 
   // The single-image panel's count reflects the batch too.
-  await page
-    .locator('#mosaic button.image-tile')
-    .first()
-    .getByRole('button', { name: /Deselect .* for batch/ })
-    .click();
-  await expect(page.locator('#image-select-labels')).toBeHidden();
   await tiles
     .first()
     .getByRole('button', { name: /Open .* for whole-image/ })
@@ -370,4 +362,71 @@ test('a label saved in single-image mode shows on its tile after returning to th
   await expect(tiles.nth(0)).toHaveCSS('border-top-color', GOOD);
   await expect(tiles.nth(0).locator('.tile-labeled')).toHaveCSS('background-color', GOOD);
   await expect(tiles.nth(1)).toHaveCSS('border-top-color', DEBRIS);
+});
+
+test('in label mode the bottom CSV / Parquet buttons are always ready and export the full label set, not the selection', async ({
+  page,
+  context,
+}) => {
+  await installIdrFixtures(context);
+  await stubSaveFilePicker(page);
+  await page.goto(idrUrl('/'));
+  await expect(page.locator('#csv')).toBeEnabled({ timeout: 45000 });
+  await page.locator('#upload-input').setInputFiles(imageQueueFolder);
+  const tiles = page.locator('#mosaic button.image-tile');
+  await expect(tiles).toHaveCount(2);
+
+  // Ready immediately: no labels yet, no selection, no object run.
+  await expect(page.locator('#export-scope')).toHaveText('Export all quality labels');
+  await expect(page.locator('#csv')).toBeEnabled();
+  await expect(page.locator('#parquet')).toBeEnabled();
+  await expect(page.locator('#image-select-export')).toBeVisible();
+  await expect(page.locator('#image-select-export-parquet')).toBeVisible();
+
+  // Label both images separately, selecting only one at a time...
+  for (const [index, label] of [
+    [0, 'Good'],
+    [1, 'Debris'],
+  ] as const) {
+    await tiles.nth(index).click();
+    await page
+      .locator('#image-select-labels')
+      .getByRole('button', { name: label, exact: true })
+      .click();
+    await expect(page.locator('#image-select-status')).toHaveText(`Saved "${label}" for 1 image.`);
+  }
+  // ...then export with nothing selected: the file still holds both.
+  await expect(page.locator('#mosaic button.image-tile.multi-selected')).toHaveCount(0);
+  await page.locator('#csv').click();
+  await expect
+    .poll(() =>
+      page.evaluate(() => (window as unknown as { __savedFiles: unknown[] }).__savedFiles.length),
+    )
+    .toBe(1);
+  const saved = await page.evaluate(
+    () => (window as unknown as { __savedFiles: { name: string; text: string }[] }).__savedFiles,
+  );
+  expect(saved[0].name).toBe('quality_labels.csv');
+  const rows = saved[0].text.trim().split('\r\n');
+  expect(rows[0]).toBe('image_path,project,annotator,quality_label,created_at,updated_at');
+  expect(
+    rows
+      .slice(1)
+      .map((row) => row.split(',')[3])
+      .sort(),
+  ).toEqual(['Debris', 'Good']);
+
+  await page.locator('#parquet').click();
+  await expect
+    .poll(
+      () =>
+        page.evaluate(() => (window as unknown as { __savedFiles: unknown[] }).__savedFiles.length),
+      { timeout: 30000 },
+    )
+    .toBe(2);
+  const parquet = await page.evaluate(
+    () => (window as unknown as { __savedFiles: { name: string; text: string }[] }).__savedFiles[1],
+  );
+  expect(parquet.name).toBe('quality_labels.parquet');
+  expect(parquet.text.startsWith('PAR1')).toBe(true); // Parquet magic bytes
 });

@@ -57,9 +57,9 @@ $('#app').innerHTML = `
 <div id="multi-select-bar" class="multi-select-bar" hidden><span id="multi-select-count"></span><button id="multi-select-annotate" type="button" class="primary">Annotate selected</button><button id="multi-select-clear" type="button" class="secondary">Clear selection</button></div>
 <div id="mosaic-scroll" class="mosaic-scroll" tabindex="0" aria-label="Scrollable single-object mosaic"><div id="empty" class="empty"><span class="empty-glyph" aria-hidden="true">▦</span><p>Small samples.<br>Unexpected details.</p><span>Choose a source, a plane, and a seed.</span></div><div id="mosaic" role="grid" aria-label="Single-object image crops"></div></div>
 <div class="mosaic-caption">Each tile is one object-centered crop, shown in grayscale with a green outline on the focused instance. Click or press Enter to inspect. A blue tile border means it already has a saved note. Use the corner checkbox to select several objects for one batch voice note. Display contrast is per crop; means are measured on raw pixels.</div>
-<p class="credit" id="credit">Default: IDR0076, Ali et al., CC BY 4.0. Verified 2D tissue cell labels. Display override: channel 42, DNA1-191Ir. Images hosted by IDR / EMBL-EBI.</p><div class="export-row"><span>Export this view</span><button id="csv" class="secondary" disabled>CSV</button><button id="parquet" class="secondary" disabled>Parquet</button><button id="raw" class="secondary" disabled>Native crops ZIP</button><button id="mosaic-png" class="secondary" disabled>Mosaic PNG</button><button id="manifest" class="secondary" disabled>Run JSON</button></div>
+<p class="credit" id="credit">Default: IDR0076, Ali et al., CC BY 4.0. Verified 2D tissue cell labels. Display override: channel 42, DNA1-191Ir. Images hosted by IDR / EMBL-EBI.</p><div class="export-row"><span id="export-scope">Export this view</span><button id="csv" class="secondary" disabled>CSV</button><button id="parquet" class="secondary" disabled>Parquet</button><button id="raw" class="secondary" disabled>Native crops ZIP</button><button id="mosaic-png" class="secondary" disabled>Mosaic PNG</button><button id="manifest" class="secondary" disabled>Run JSON</button></div>
 <section id="voice-notes" aria-label="Local voice notes"></section><section id="quality-panel" aria-label="Whole-image quality annotation" hidden></section><pre id="run-details" hidden>No run yet.</pre></section>
-<aside id="image-select-bar" class="image-select-sidebar" aria-label="Batch image quality labeling" hidden><div class="image-select-heading"><span id="image-select-count"></span><button id="image-select-all" type="button" class="secondary">Select all</button></div><div id="image-select-labels" class="quality-labels"></div><span id="image-select-status" class="hint" role="status" aria-live="polite"></span><div class="image-select-actions"><button id="image-select-export" type="button" class="secondary">Export CSV</button><button id="image-select-clear" type="button" class="secondary">Clear selection</button></div></aside></main>
+<aside id="image-select-bar" class="image-select-sidebar" aria-label="Batch image quality labeling" hidden><div class="image-select-heading"><span id="image-select-count"></span><button id="image-select-all" type="button" class="secondary">Select all</button></div><div id="image-select-labels" class="quality-labels"></div><span id="image-select-status" class="hint" role="status" aria-live="polite"></span><div class="image-select-export"><span class="hint">Export all saved labels, not just the selection</span><div class="image-select-export-buttons"><button id="image-select-export" type="button" class="secondary">CSV</button><button id="image-select-export-parquet" type="button" class="secondary">Parquet</button></div></div><div class="image-select-actions"><button id="image-select-clear" type="button" class="secondary">Clear selection</button></div></aside></main>
 <dialog id="about"><div class="dialog-head"><h2>About</h2><button id="close-about" class="secondary" aria-label="Close about dialog">Close ×</button></div><p>CytoRecorder samples single-plane, single-object crops from large OME-NGFF / IDR microscopy images, directly in the browser. No image data is uploaded to a server.</p><p class="about-tech">Built with <a href="https://ngff.openmicroscopy.org/" target="_blank" rel="noopener">OME-NGFF / OME-Zarr</a>, the chunked, cloud-native image format read here; <a href="https://github.com/xqlsystems/duckdb-zarr" target="_blank" rel="noopener">DuckDB-Zarr</a>, which decodes original Zarr chunks and reads image and label pixels through SQL in WASM, with bounded browser downloads feeding complete single-chunk in-memory views and preserved source coordinates; <a href="https://duckdb.org/docs/api/wasm/overview" target="_blank" rel="noopener">DuckDB-WASM</a>, the local SQL engine behind the CSV/Parquet export; <a href="https://onnxruntime.ai/docs/tutorials/web/" target="_blank" rel="noopener">ONNX Runtime Web</a>, which runs the pretrained StarDist nuclei model client-side; <a href="https://huggingface.co/docs/transformers.js" target="_blank" rel="noopener">Transformers.js</a> and <a href="https://huggingface.co/onnx-community/whisper-tiny.en" target="_blank" rel="noopener">Whisper Tiny English</a> for optional local voice transcription in a dedicated worker — model downloads happen on first transcription, not page load, and notes are saved only in this browser’s IndexedDB with audio never stored or uploaded; <a href="https://github.com/101arrowz/fflate" target="_blank" rel="noopener">fflate</a> for native-crop ZIP archive export; and <a href="https://vite.dev/" target="_blank" rel="noopener">Vite</a> plus <a href="https://www.typescriptlang.org/" target="_blank" rel="noopener">TypeScript</a> for build tooling and app code.</p><p class="hint">Source: <a href="https://github.com/WayScience/CytoRecorder" target="_blank" rel="noopener">github.com/WayScience/CytoRecorder</a></p></dialog>`;
 const archiveDiscovery = new LiveImageDiscovery();
 let discoveryAbort: AbortController | undefined;
@@ -687,6 +687,7 @@ async function openImageQueueInternal(
     applyViewMode();
     renderGrid();
     void refreshImageLabels();
+    setExports(false);
     setStatus('');
     showLocalFolder(isFolder ? project : undefined);
   } catch (e) {
@@ -841,6 +842,17 @@ async function refreshImageLabels(): Promise<void> {
   }
   if (viewMode === 'objects') renderGrid();
 }
+/** Label mode = a local image queue is open with no object run. Here the
+ * bottom CSV/Parquet buttons (and the sidebar's) always export the full set
+ * of saved quality labels, whatever is or isn't selected. */
+const inLabelMode = () => imageQueue.length > 0 && !result;
+async function exportAllQualityLabels(format: 'csv' | 'parquet'): Promise<void> {
+  const status = $('#image-select-status');
+  status.textContent = `Exporting all quality labels (${format.toUpperCase()})…`;
+  const message = await qualityPanel.exportAll(format);
+  status.textContent = message;
+  if (message) setStatus(message);
+}
 function buildImageSelectBar(): void {
   const labels = $('#image-select-labels');
   labels.replaceChildren();
@@ -870,7 +882,11 @@ function buildImageSelectBar(): void {
       });
     labels.append(b);
   }
-  button('image-select-export').onclick = () => void perform(() => qualityPanel.exportCsv());
+  for (const [id, format] of [
+    ['image-select-export', 'csv'],
+    ['image-select-export-parquet', 'parquet'],
+  ] as const)
+    button(id).onclick = () => void exportAllQualityLabels(format);
   button('image-select-all').onclick = () => {
     if (multiSelectedImages.size >= imageQueue.length) multiSelectedImages.clear();
     else imageQueue.forEach((_, i) => multiSelectedImages.add(i));
@@ -1311,7 +1327,10 @@ function clearResults() {
 }
 function setExports(enabled: boolean) {
   for (const id of ['raw', 'mosaic-png', 'manifest']) button(id).disabled = !enabled;
-  for (const id of ['csv', 'parquet']) button(id).disabled = !enabled || !dbReady;
+  // In label mode these two always work: they export every saved quality label.
+  for (const id of ['csv', 'parquet'])
+    button(id).disabled = !inLabelMode() && (!enabled || !dbReady);
+  $('#export-scope').textContent = inLabelMode() ? 'Export all quality labels' : 'Export this view';
 }
 /** Plain-language description of which backend produced the object masks:
  * just the threshold method name, not cp-anywhere's full declump/watershed
@@ -1783,6 +1802,10 @@ async function perform(action: () => Promise<void>) {
 for (const format of ['csv', 'parquet'] as const)
   button(format).onclick = () =>
     perform(async () => {
+      if (inLabelMode()) {
+        await exportAllQualityLabels(format);
+        return;
+      }
       const snapshot = result;
       const query = `SELECT * FROM cells WHERE cell_id IN (${visible.length ? visible.map((c) => `'${c.cell_id.replaceAll("'", "''")}'`).join(',') : "'__no_objects__'"})`;
       const { exportTable } = await import('./database');
