@@ -635,12 +635,13 @@ progress {
 .object-tile.annotated {
   border-color: #5aa9c9;
 }
-/* Whole-image tiles that already have a saved quality label: a thicker green
- * border plus a "✓ label" badge, clearly different from the yellow outline
- * of a tile that is merely selected. */
+/* Whole-image tiles that already have a saved quality label: a thicker border
+ * plus a "✓ label" badge in that label's own color (--label-color, set from
+ * quality/colors.ts), clearly different from the yellow outline of a tile
+ * that is merely selected. */
 .image-tile.annotated {
-  border-color: #4fbf7f;
-  box-shadow: inset 0 0 0 2px #4fbf7f;
+  border-color: var(--label-color, #4fbf7f);
+  box-shadow: inset 0 0 0 2px var(--label-color, #4fbf7f);
 }
 .object-tile span.tile-labeled {
   position: absolute;
@@ -655,7 +656,7 @@ progress {
   text-overflow: ellipsis;
   white-space: nowrap;
   border-radius: 4px;
-  background: #4fbf7f;
+  background: var(--label-color, #4fbf7f);
   color: var(--ink);
   font:
     600 11px 'IBM Plex Mono',

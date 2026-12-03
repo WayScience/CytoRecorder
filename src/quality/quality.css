@@ -35,6 +35,10 @@
   gap: 8px;
   margin: 10px 0;
 }
+.quality-label-button {
+  /* --label-color is set per button; the stripe matches the tile border/badge. */
+  border-left: 4px solid var(--label-color, var(--line));
+}
 .quality-label-button.quality-label-selected {
   background: var(--accent);
   color: var(--ink);

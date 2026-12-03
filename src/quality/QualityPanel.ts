@@ -1,4 +1,5 @@
 import './quality.css';
+import { qualityLabelColors } from './colors';
 import { download } from '../exports';
 import {
   createQualityLabel,
@@ -57,10 +58,12 @@ export class QualityPanel {
 
   private renderCategoryButtons(): void {
     this.labelsEl.replaceChildren();
+    const colorOf = qualityLabelColors(this.categories);
     this.buttons = this.categories.map((category) => {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'secondary quality-label-button';
+      b.style.setProperty('--label-color', colorOf(category));
       b.textContent = category;
       b.disabled = !this.image;
       b.onclick = () => void this.save(category);

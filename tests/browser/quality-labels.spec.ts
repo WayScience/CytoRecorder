@@ -354,4 +354,20 @@ test('a label saved in single-image mode shows on its tile after returning to th
   await expect(tiles.nth(1)).toHaveClass(/annotated/);
   await expect(tiles.nth(1).locator('.tile-labeled')).toHaveText('✓ Debris');
   await expect(tiles.nth(0).locator('.tile-labeled')).toHaveCount(0);
+
+  // Each label has its own color on the tile's border and badge.
+  const DEBRIS = 'rgb(229, 86, 109)',
+    GOOD = 'rgb(79, 191, 127)';
+  await expect(tiles.nth(1)).toHaveCSS('border-top-color', DEBRIS);
+  await expect(tiles.nth(1).locator('.tile-labeled')).toHaveCSS('background-color', DEBRIS);
+  await tiles
+    .nth(0)
+    .getByRole('button', { name: /Open .* for whole-image/ })
+    .click();
+  await page.locator('#qc-labels').getByRole('button', { name: 'Good', exact: true }).click();
+  await expect(page.locator('#qc-status')).toContainText('Saved "Good"');
+  await page.locator('#mode-objects').click();
+  await expect(tiles.nth(0)).toHaveCSS('border-top-color', GOOD);
+  await expect(tiles.nth(0).locator('.tile-labeled')).toHaveCSS('background-color', GOOD);
+  await expect(tiles.nth(1)).toHaveCSS('border-top-color', DEBRIS);
 });
