@@ -64,6 +64,13 @@ async function decodeTiff(file: File): Promise<FlatImage> {
       // image; only the pages matching the first page's dimensions are kept.
       return;
     }
+    // A page that decoded to zero (or non-finite) dimensions — e.g. a
+    // corrupt file, or a real-world TIFF variant UTIF misreads — must be
+    // rejected here, not let a degenerate 0x0 "image" through: downstream
+    // canvas/ImageData construction throws on it too, but deep inside the
+    // render pipeline after other state (like which view mode is active)
+    // has already changed, which is a much harder state to recover from.
+    if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return;
     const rgba = UTIF.toRGBA8(ifd),
       gray = new Uint8Array(width * height);
     for (let p = 0; p < gray.length; p++) gray[p] = rgba[p * 4]; // toRGBA8 is grayscale-faithful on R for non-color TIFFs

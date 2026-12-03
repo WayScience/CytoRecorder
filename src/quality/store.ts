@@ -40,12 +40,8 @@ export function validateQualityLabel(value: unknown): QualityLabel {
   if (n.schemaVersion !== 1) throw Error('Unsupported quality label schema version.');
   if (typeof n.id !== 'string' || !n.id) throw Error('Invalid quality label id.');
   if (typeof n.imagePath !== 'string' || !n.imagePath.trim()) throw Error('Invalid image path.');
-  if (
-    typeof n.annotator !== 'string' ||
-    !n.annotator.trim() ||
-    n.annotator.length > MAX_FIELD_LENGTH
-  )
-    throw Error(`Annotator name must contain 1–${MAX_FIELD_LENGTH} characters.`);
+  if (typeof n.annotator !== 'string' || n.annotator.length > MAX_FIELD_LENGTH)
+    throw Error(`Annotator must be empty or at most ${MAX_FIELD_LENGTH} characters.`);
   if (typeof n.project !== 'string' || n.project.length > MAX_FIELD_LENGTH)
     throw Error(`Project must be at most ${MAX_FIELD_LENGTH} characters.`);
   if (

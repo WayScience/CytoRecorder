@@ -43,10 +43,21 @@ it('rejects a record whose id does not match its own image path and annotator', 
   expect(() => validateQualityLabel({ ...record, id: 'tampered' })).toThrow(/id does not match/);
 });
 
-it('rejects an empty quality label or annotator', () => {
+it('rejects an empty quality label', () => {
   const record = createQualityLabel('a.png', 'p', 'Alice', 'Good');
   expect(() => validateQualityLabel({ ...record, qualityLabel: '' })).toThrow();
-  expect(() => validateQualityLabel({ ...record, annotator: '' })).toThrow();
+});
+
+it('allows an empty annotator as the implicit single identity, but still keys it into the id', () => {
+  const record = createQualityLabel('img.png', 'proj', '', 'Good');
+  expect(record.annotator).toBe('');
+  expect(record.id).toBe(qualityLabelId('img.png', ''));
+  expect(record.id.endsWith('\u241F')).toBe(true);
+  // Two labels for the same image with no annotator must upsert to one record.
+  const second = createQualityLabel('img.png', 'proj', '', 'Debris', record);
+  expect(second.id).toBe(record.id);
+  expect(second.createdAt).toBe(record.createdAt);
+  expect(second.qualityLabel).toBe('Debris');
 });
 
 it('rejects an updatedAt earlier than createdAt', () => {

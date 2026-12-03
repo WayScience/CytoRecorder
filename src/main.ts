@@ -58,7 +58,7 @@ $('#app').innerHTML = `
 <div class="mosaic-caption">Each tile is one object-centered crop, shown in grayscale with a green outline on the focused instance. Click or press Enter to inspect. A blue tile border means it already has a saved note. Use the corner checkbox to select several objects for one batch voice note. Display contrast is per crop; means are measured on raw pixels.</div>
 <p class="credit" id="credit">Default: IDR0076, Ali et al., CC BY 4.0. Verified 2D tissue cell labels. Display override: channel 42, DNA1-191Ir. Images hosted by IDR / EMBL-EBI.</p><div class="export-row"><span>Export this view</span><button id="csv" class="secondary" disabled>CSV</button><button id="parquet" class="secondary" disabled>Parquet</button><button id="raw" class="secondary" disabled>Native crops ZIP</button><button id="mosaic-png" class="secondary" disabled>Mosaic PNG</button><button id="manifest" class="secondary" disabled>Run JSON</button></div>
 <section id="voice-notes" aria-label="Local voice notes"></section><section id="quality-panel" aria-label="Whole-image quality annotation" hidden></section><pre id="run-details" hidden>No run yet.</pre></section>
-<aside id="image-select-bar" class="image-select-sidebar" aria-label="Batch image quality labeling" hidden><div class="image-select-heading"><span id="image-select-count"></span><button id="image-select-all" type="button" class="secondary">Select all</button></div><input id="image-select-annotator" type="text" maxlength="500" placeholder="Your name" aria-label="Annotator name for batch quality labels"><div id="image-select-labels" class="quality-labels"></div><span id="image-select-status" class="hint" role="status" aria-live="polite"></span><div class="image-select-actions"><button id="image-select-export" type="button" class="secondary">Export CSV</button><button id="image-select-clear" type="button" class="secondary">Clear selection</button></div></aside></main>
+<aside id="image-select-bar" class="image-select-sidebar" aria-label="Batch image quality labeling" hidden><div class="image-select-heading"><span id="image-select-count"></span><button id="image-select-all" type="button" class="secondary">Select all</button></div><div id="image-select-labels" class="quality-labels"></div><span id="image-select-status" class="hint" role="status" aria-live="polite"></span><div class="image-select-actions"><button id="image-select-export" type="button" class="secondary">Export CSV</button><button id="image-select-clear" type="button" class="secondary">Clear selection</button></div></aside></main>
 <dialog id="about"><div class="dialog-head"><h2>About</h2><button id="close-about" class="secondary" aria-label="Close about dialog">Close ×</button></div><p>CytoRecorder samples single-plane, single-object crops from large OME-NGFF / IDR microscopy images, directly in the browser. No image data is uploaded to a server.</p><p class="about-tech">Built with <a href="https://ngff.openmicroscopy.org/" target="_blank" rel="noopener">OME-NGFF / OME-Zarr</a>, the chunked, cloud-native image format read here; <a href="https://github.com/xqlsystems/duckdb-zarr" target="_blank" rel="noopener">DuckDB-Zarr</a>, which decodes original Zarr chunks and reads image and label pixels through SQL in WASM, with bounded browser downloads feeding complete single-chunk in-memory views and preserved source coordinates; <a href="https://duckdb.org/docs/api/wasm/overview" target="_blank" rel="noopener">DuckDB-WASM</a>, the local SQL engine behind the CSV/Parquet export; <a href="https://onnxruntime.ai/docs/tutorials/web/" target="_blank" rel="noopener">ONNX Runtime Web</a>, which runs the pretrained StarDist nuclei model client-side; <a href="https://huggingface.co/docs/transformers.js" target="_blank" rel="noopener">Transformers.js</a> and <a href="https://huggingface.co/onnx-community/whisper-tiny.en" target="_blank" rel="noopener">Whisper Tiny English</a> for optional local voice transcription in a dedicated worker — model downloads happen on first transcription, not page load, and notes are saved only in this browser’s IndexedDB with audio never stored or uploaded; <a href="https://github.com/101arrowz/fflate" target="_blank" rel="noopener">fflate</a> for native-crop ZIP archive export; and <a href="https://vite.dev/" target="_blank" rel="noopener">Vite</a> plus <a href="https://www.typescriptlang.org/" target="_blank" rel="noopener">TypeScript</a> for build tooling and app code.</p><p class="hint">Source: <a href="https://github.com/WayScience/CytoRecorder" target="_blank" rel="noopener">github.com/WayScience/CytoRecorder</a></p></dialog>`;
 const archiveDiscovery = new LiveImageDiscovery();
 let discoveryAbort: AbortController | undefined;
@@ -701,9 +701,22 @@ async function loadQueueImage(index: number): Promise<void> {
     const image = await decodeQueueItem(item);
     imageQueueIndex = index;
     applyDecodedImage(image, item, index);
+    // Only switch into single-image mode once decode AND rendering have
+    // both actually succeeded — flipping this any earlier let a bad file
+    // (a real microscopy TIFF variant this toy decoder mis-decodes into
+    // zero-sized image data, for example) leave the app stuck: viewMode
+    // internally 'image' but applyViewMode() never reached to make the
+    // DOM match, breaking anything downstream that checks it (e.g. the
+    // batch sidebar silently disappearing) with no way back to the mosaic.
+    viewMode = 'image';
     applyViewMode();
     setStatus('');
   } catch (e) {
+    // Whatever viewMode is right now, make sure the DOM actually matches
+    // it — belt-and-suspenders against any other future throw landing
+    // between a state flip and its render, which is exactly how this bug
+    // class happens.
+    applyViewMode();
     setStatus(e instanceof Error ? e.message : String(e), true);
   }
 }
@@ -806,10 +819,6 @@ function renderImageSelectBar(): void {
   bar.hidden = !show;
   $('main').classList.toggle('image-sidebar-open', show);
   if (!show) return;
-  // Keep the batch-bar annotator in step with the panel's (persisted) one
-  // without clobbering a name the person is currently typing here.
-  const annotator = $<HTMLInputElement>('#image-select-annotator');
-  if (!annotator.matches(':focus')) annotator.value = qualityPanel.annotator();
   $('#image-select-count').textContent =
     multiSelectedImages.size === 0
       ? `${imageQueue.length} image${imageQueue.length === 1 ? '' : 's'} loaded`
@@ -832,12 +841,6 @@ async function refreshImageLabels(): Promise<void> {
   if (viewMode === 'objects') renderGrid();
 }
 function buildImageSelectBar(): void {
-  const annotator = $<HTMLInputElement>('#image-select-annotator');
-  annotator.value = qualityPanel.annotator();
-  annotator.oninput = () => {
-    qualityPanel.setAnnotator(annotator.value);
-    void refreshImageLabels();
-  };
   const labels = $('#image-select-labels');
   labels.replaceChildren();
   for (const category of qualityPanel.categoryList()) {
@@ -966,7 +969,6 @@ function renderImageTiles(): void {
       caption.setAttribute('aria-label', `Open ${item.path} for whole-image quality labeling`);
       const openImage = (event: Event) => {
         event.stopPropagation();
-        viewMode = 'image';
         void loadQueueImage(index);
       };
       caption.onclick = openImage;
@@ -976,7 +978,16 @@ function renderImageTiles(): void {
           openImage(event);
         }
       };
-      tile.append(canvas, caption, imageSelectedTileToggle(index, item.path));
+      const selectToggle = imageSelectedTileToggle(index, item.path);
+      selectToggle.style.cssText = 'top:4px;left:4px'; // inside the tile, not its static position below the canvas
+      tile.append(canvas, caption, selectToggle);
+      if (label) {
+        const badge = document.createElement('span');
+        badge.className = 'tile-labeled';
+        badge.setAttribute('aria-hidden', 'true');
+        badge.textContent = `✓ ${label}`;
+        tile.append(badge);
+      }
       // Clicking the tile itself selects it (border highlight) for batch
       // labeling in the sidebar; it never jumps to the large single-image
       // view on its own — use the filename caption or the "Single image"
@@ -1019,6 +1030,13 @@ function setViewModeAvailability(objectsAvailable: boolean): void {
 function applyViewMode(): void {
   const isImage = viewMode === 'image',
     queueTiled = imageQueue.length > 0 && !result && !isImage;
+  // The mosaic's content depends on what was loaded: a local folder tiles
+  // whole images (nothing object-like about them), while an OME-Zarr run
+  // tiles sampled object crops. A static "Single objects" label would be
+  // flatly wrong in the first case, so the first toggle's name follows
+  // what its own view actually shows when pressed.
+  button('mode-objects').textContent =
+    imageQueue.length > 0 && !result ? 'All images' : 'Single objects';
   $('#mosaic-scroll').hidden = isImage;
   $('.mosaic-caption').hidden = isImage || queueTiled;
   $('#multi-select-bar').hidden = isImage || queueTiled || multiSelected.size === 0;
@@ -1051,6 +1069,8 @@ button('mode-objects').onclick = () => {
   viewMode = 'objects';
   applyViewMode();
   renderGrid();
+  // Labels saved one at a time in single-image mode must show on the tiles.
+  if (imageQueue.length > 0 && !result) void refreshImageLabels();
 };
 button('mode-image').onclick = () => {
   if (viewMode === 'image') return;

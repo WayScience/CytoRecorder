@@ -31,7 +31,7 @@ test('voice recording stays the default objects-mode capability; whole-image QC 
   await expect(page.locator('#quality-panel')).toBeHidden();
 });
 
-test('labeling an uploaded whole image persists to IndexedDB, resumes under the same annotator, and exports real CSV columns via the Save-As picker', async ({
+test('labeling an uploaded whole image persists to IndexedDB, resumes after reopening, and exports real CSV columns via the Save-As picker', async ({
   page,
   context,
 }) => {
@@ -45,32 +45,26 @@ test('labeling an uploaded whole image persists to IndexedDB, resumes under the 
   await expect(page.locator('#qc-path')).toHaveText('sample.png');
 
   await page.locator('#qc-project').fill('Bandicoot');
-  await page.locator('#qc-annotator').fill('Alice');
   const goodButton = page.getByRole('button', { name: 'Good', exact: true });
   await goodButton.click();
-  await expect(page.locator('#qc-status')).toContainText('Saved "Good" by Alice');
+  await expect(page.locator('#qc-status')).toContainText('Saved "Good"');
   await expect(goodButton).toHaveClass(/quality-label-selected/);
   await expect(page.locator('#qc-count')).toContainText('1 quality label');
 
-  // Re-upload the same file under the same annotator: the saved label resumes, not re-prompted empty.
+  // Re-upload the same file: the saved label resumes, not re-prompted empty.
   await page.locator('#upload-image-input').setInputFiles(samplePng);
-  await expect(page.locator('#qc-status')).toContainText('Saved "Good" by Alice');
+  await expect(page.locator('#qc-status')).toContainText('Saved "Good"');
   await expect(goodButton).toHaveClass(/quality-label-selected/);
 
-  // A different annotator sees a clean slate for the same image (never clobbered).
-  await page.locator('#qc-annotator').fill('Bob');
-  await expect(page.locator('#qc-status')).toHaveText('');
-  for (const label of ['Good', 'Out-of-focus', 'Debris'])
-    await expect(page.getByRole('button', { name: label, exact: true })).not.toHaveClass(
-      /quality-label-selected/,
-    );
+  // Relabeling the same image upserts: still exactly one record.
   await page.getByRole('button', { name: 'Debris', exact: true }).click();
-  await expect(page.locator('#qc-count')).toContainText('2 quality labels');
+  await expect(page.locator('#qc-count')).toContainText('1 quality label');
+  await expect(page.locator('#qc-status')).toContainText('Saved "Debris"');
 
   const downloadPromise = page.waitForEvent('download', { timeout: 2000 }).catch(() => undefined);
   await page.locator('#qc-export').click();
   await expect(page.locator('#qc-status')).toContainText(
-    'Saved 2 quality label(s) to quality_labels.csv',
+    'Saved 1 quality label(s) to quality_labels.csv',
   );
   const download = await downloadPromise;
   expect(download).toBeUndefined(); // the picker path was taken, not the download fallback
@@ -81,9 +75,8 @@ test('labeling an uploaded whole image persists to IndexedDB, resumes under the 
   expect(saved[0].name).toBe('quality_labels.csv');
   const lines = saved[0].text.trim().split('\r\n');
   expect(lines[0]).toBe('image_path,project,annotator,quality_label,created_at,updated_at');
-  expect(lines).toHaveLength(3); // header + Alice's row + Bob's row
-  expect(saved[0].text).toContain('sample.png,Bandicoot,Alice,Good,');
-  expect(saved[0].text).toContain('sample.png,Bandicoot,Bob,Debris,');
+  expect(lines).toHaveLength(2); // header + the one upserted row
+  expect(saved[0].text).toContain('sample.png,Bandicoot,,Debris,');
 });
 
 test('a local folder of PNG/TIFF images opens as a tiled overview and labels flow per image', async ({
@@ -97,6 +90,8 @@ test('a local folder of PNG/TIFF images opens as a tiled overview and labels flo
   await page.locator('#upload-input').setInputFiles(imageQueueFolder);
   // Tiled overview like the object mosaic: one tile per queued image.
   await expect(page.locator('#mode-objects')).toHaveAttribute('aria-pressed', 'true');
+  // A folder of whole images is not object mode: the toggle says so.
+  await expect(page.locator('#mode-objects')).toHaveText('All images');
   await expect(page.locator('#mode-objects')).toBeEnabled();
   await expect(page.locator('#result-count')).toContainText('2 local images');
   await expect(page.locator('#local-folder-name')).toHaveText('Folder: image-queue');
@@ -133,7 +128,6 @@ test('a local folder of PNG/TIFF images opens as a tiled overview and labels flo
   await expect(page.locator('#image-queue-position')).toHaveText('1 of 2');
   const firstPath = await page.locator('#qc-path').textContent();
 
-  await page.locator('#qc-annotator').fill('Alice');
   await page.getByRole('button', { name: 'Good', exact: true }).click();
   await expect(page.locator('#qc-count')).toContainText('1 quality label');
 
@@ -141,14 +135,14 @@ test('a local folder of PNG/TIFF images opens as a tiled overview and labels flo
   await expect(page.locator('#image-queue-position')).toHaveText('2 of 2');
   const secondPath = await page.locator('#qc-path').textContent();
   expect(secondPath).not.toBe(firstPath);
-  // A fresh image under the same annotator has nothing saved yet.
+  // A fresh image has nothing saved yet.
   await expect(page.locator('#qc-status')).toHaveText('');
   await page.getByRole('button', { name: 'Debris', exact: true }).click();
   await expect(page.locator('#qc-count')).toContainText('2 quality labels');
 
   await page.locator('#image-prev').click();
   await expect(page.locator('#image-queue-position')).toHaveText('1 of 2');
-  await expect(page.locator('#qc-status')).toContainText('Saved "Good" by Alice');
+  await expect(page.locator('#qc-status')).toContainText('Saved "Good"');
   await expect(page.locator('#image-prev')).toBeDisabled();
 
   // Back to the tiled overview, the tile for the labeled image stays available.
@@ -198,8 +192,8 @@ test('batch quality labeling from the tiled overview labels several images at on
   await expect(page.locator('#image-select-bar')).toBeVisible();
   await expect(page.locator('#image-select-count')).toHaveText('2 images selected');
   await expect(page.locator('#mosaic button.image-tile.multi-selected')).toHaveCount(2);
-  // The batch bar shares the QC panel's persisted annotator identity.
-  await page.locator('#image-select-annotator').fill('Alice');
+  // Labels applied from the sidebar save under the same implicit identity
+  // the single-image panel uses, so both resume each other's records.
   await page
     .locator('#image-select-labels')
     .getByRole('button', { name: 'Out-of-focus', exact: true })
@@ -211,8 +205,20 @@ test('batch quality labeling from the tiled overview labels several images at on
   // labeled tiles wear the .annotated badge.
   await expect(page.locator('#image-select-bar')).toBeVisible();
   await expect(page.locator('#image-select-labels')).toBeHidden();
+  await expect(page.locator('#mosaic button.image-tile.multi-selected')).toHaveCount(0);
+  await expect(page.locator('#image-select-count')).toHaveText('2 images loaded');
   const badges = await page.locator('#mosaic button.image-tile.annotated').count();
   expect(badges).toBe(2);
+  // Each labeled tile also shows a visible check mark with its label, and
+  // the corner select toggle sits inside the tile (not clipped below it).
+  await expect(page.locator('#mosaic .tile-labeled')).toHaveText([
+    '✓ Out-of-focus',
+    '✓ Out-of-focus',
+  ]);
+  const tileBox = (await tiles.first().boundingBox())!,
+    toggleBox = (await tiles.first().locator('.tile-select').boundingBox())!;
+  expect(toggleBox.y).toBeGreaterThanOrEqual(tileBox.y);
+  expect(toggleBox.y + toggleBox.height).toBeLessThanOrEqual(tileBox.y + tileBox.height);
 
   // The batch Export CSV button captures both records through the real
   // picker boundary (stubbed), same bytes the single-image panel exports.
@@ -239,7 +245,7 @@ test('batch quality labeling from the tiled overview labels several images at on
   expect(saved[0].name).toBe('quality_labels.csv');
   const rows = saved[0].text.trim().split('\r\n');
   expect(rows[0]).toBe('image_path,project,annotator,quality_label,created_at,updated_at');
-  for (const row of rows.slice(1)) expect(row).toMatch(/^[^,]+,(?!.*,,)[^,]*,Alice,Out-of-focus,/);
+  for (const row of rows.slice(1)) expect(row).toMatch(/^[^,]+,[^,]*,,Out-of-focus,/);
   expect(rows).toHaveLength(3);
 
   // The single-image panel's count reflects the batch too.
@@ -255,7 +261,7 @@ test('batch quality labeling from the tiled overview labels several images at on
     .click();
   await expect(page.locator('#quality-panel')).toBeVisible();
   await expect(page.locator('#qc-count')).toContainText('2 quality labels');
-  await expect(page.locator('#qc-status')).toContainText('Saved "Out-of-focus" by Alice');
+  await expect(page.locator('#qc-status')).toContainText('Saved "Out-of-focus"');
 });
 
 test('a ?project= URL param (as opened by the cytorecorder review CLI) prefills the Project field and skips the auto-demo', async ({
@@ -309,7 +315,6 @@ test('export falls back to a plain download when the Save-As picker API is unava
   await expect(page.locator('#csv')).toBeEnabled({ timeout: 45000 });
 
   await page.locator('#upload-image-input').setInputFiles(samplePng);
-  await page.locator('#qc-annotator').fill('Alice');
   await page.getByRole('button', { name: 'Good', exact: true }).click();
   await expect(page.locator('#qc-count')).toContainText('1 quality label');
 
@@ -322,5 +327,31 @@ test('export falls back to a plain download when the Save-As picker API is unava
   expect(csv.trim().split('\r\n')[0]).toBe(
     'image_path,project,annotator,quality_label,created_at,updated_at',
   );
-  expect(csv).toContain('sample.png,sample.png,Alice,Good,');
+  expect(csv).toContain('sample.png,sample.png,,Good,');
+});
+
+test('a label saved in single-image mode shows on its tile after returning to the tiled overview', async ({
+  page,
+  context,
+}) => {
+  await installIdrFixtures(context);
+  await page.goto(idrUrl('/'));
+  await expect(page.locator('#csv')).toBeEnabled({ timeout: 45000 });
+  await page.locator('#upload-input').setInputFiles(imageQueueFolder);
+  const tiles = page.locator('#mosaic button.image-tile');
+  await expect(tiles).toHaveCount(2);
+  await expect(page.locator('#mosaic button.image-tile.annotated')).toHaveCount(0);
+
+  await tiles
+    .nth(1)
+    .getByRole('button', { name: /Open .* for whole-image/ })
+    .click();
+  await page.locator('#qc-labels').getByRole('button', { name: 'Debris', exact: true }).click();
+  await expect(page.locator('#qc-status')).toContainText('Saved "Debris"');
+  await page.locator('#mode-objects').click();
+
+  await expect(page.locator('#mosaic button.image-tile.annotated')).toHaveCount(1);
+  await expect(tiles.nth(1)).toHaveClass(/annotated/);
+  await expect(tiles.nth(1).locator('.tile-labeled')).toHaveText('✓ Debris');
+  await expect(tiles.nth(0).locator('.tile-labeled')).toHaveCount(0);
 });

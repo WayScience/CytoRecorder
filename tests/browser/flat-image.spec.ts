@@ -97,6 +97,8 @@ test('the view-mode toggle switches a real OME-Zarr run between objects and sing
   await expect(page.locator('#result-count')).toContainText('of', { timeout: 30000 });
 
   await expect(page.locator('#mode-objects')).toHaveAttribute('aria-pressed', 'true');
+  // An OME-Zarr run's mosaic really is object crops: the toggle names that.
+  await expect(page.locator('#mode-objects')).toHaveText('Single objects');
   await expect(page.locator('#mode-objects')).toBeEnabled();
   await expect(page.locator('#mosaic-scroll')).toBeVisible();
   // Objects mode: the preview exists collapsed (user can expand it manually), not forced open.
