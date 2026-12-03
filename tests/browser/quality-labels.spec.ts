@@ -430,3 +430,40 @@ test('in label mode the bottom CSV / Parquet buttons are always ready and export
   expect(parquet.name).toBe('quality_labels.parquet');
   expect(parquet.text.startsWith('PAR1')).toBe(true); // Parquet magic bytes
 });
+
+test('"Single image" opens the tile that was clicked, not the first image', async ({
+  page,
+  context,
+}) => {
+  await installIdrFixtures(context);
+  await page.goto(idrUrl('/'));
+  await expect(page.locator('#csv')).toBeEnabled({ timeout: 45000 });
+  await page.locator('#upload-input').setInputFiles(imageQueueFolder);
+  const tiles = page.locator('#mosaic button.image-tile');
+  await expect(tiles).toHaveCount(2);
+  const paths = await tiles.evaluateAll((els) =>
+    els.map((el) => /^Image (.*), \d+ of \d+/.exec(el.getAttribute('aria-label') ?? '')![1]),
+  );
+
+  // Click the second tile, then switch to Single image: it opens that one.
+  await tiles.nth(1).click();
+  await page.locator('#mode-image').click();
+  await expect(page.locator('#qc-path')).toHaveText(paths[1]);
+  await expect(page.locator('#image-queue-position')).toHaveText('2 of 2');
+
+  // Back to the tiles with nothing selected: Single image returns to the
+  // image that was last open rather than jumping back to the first.
+  await page.locator('#mode-objects').click();
+  await tiles
+    .nth(1)
+    .getByRole('button', { name: /Deselect .* for batch/ })
+    .click();
+  await page.locator('#mode-image').click();
+  await expect(page.locator('#qc-path')).toHaveText(paths[1]);
+
+  // And clicking the first tile switches to it.
+  await page.locator('#mode-objects').click();
+  await tiles.nth(0).click();
+  await page.locator('#mode-image').click();
+  await expect(page.locator('#qc-path')).toHaveText(paths[0]);
+});

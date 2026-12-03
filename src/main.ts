@@ -668,6 +668,7 @@ async function openImageQueueInternal(
     imageThumbs.clear();
     imageThumbGeneration++;
     multiSelectedImages.clear();
+    lastSelectedImage = undefined;
     imageLabelsByPath = new Map();
     imageQueue = entries;
     imageQueueIndex = 0;
@@ -787,12 +788,17 @@ const IMAGE_THUMB_SIZE = 256;
  * annotator's saved label per path (badges reuse the object grid's
  * `.annotated` treatment). */
 const multiSelectedImages = new Set<number>();
+/** The tile clicked most recently; "Single image" opens it (see imageToOpen). */
+let lastSelectedImage: number | undefined;
 let imageLabelsByPath = new Map<string, string>();
 /** Toggles one image's batch-selection state (shared by the tile's own
  * click and its corner checkbox, so both do the same thing). */
 function toggleImageSelection(index: number): void {
   if (multiSelectedImages.has(index)) multiSelectedImages.delete(index);
-  else multiSelectedImages.add(index);
+  else {
+    multiSelectedImages.add(index);
+    lastSelectedImage = index;
+  }
   renderGrid();
   renderImageSelectBar();
 }
@@ -1093,8 +1099,24 @@ button('mode-objects').onclick = () => {
   // Labels saved one at a time in single-image mode must show on the tiles.
   if (imageQueue.length > 0 && !result) void refreshImageLabels();
 };
+/** Which queued image "Single image" should open: the tile just clicked (or,
+ * with several selected, the most recently clicked one still selected), else
+ * whichever image was open last. Never silently restarts at the first. */
+function imageToOpen(): number {
+  if (lastSelectedImage !== undefined && multiSelectedImages.has(lastSelectedImage))
+    return lastSelectedImage;
+  const selected = [...multiSelectedImages].sort((a, b) => a - b);
+  return selected[0] ?? imageQueueIndex;
+}
 button('mode-image').onclick = () => {
   if (viewMode === 'image') return;
+  if (imageQueue.length > 0 && !result) {
+    const target = imageToOpen();
+    if (target !== imageQueueIndex) {
+      void loadQueueImage(target);
+      return;
+    }
+  }
   viewMode = 'image';
   applyViewMode();
 };
@@ -1302,6 +1324,7 @@ function clearResults() {
   imageThumbs.clear();
   imageThumbGeneration++;
   multiSelectedImages.clear();
+  lastSelectedImage = undefined;
   imageLabelsByPath = new Map();
   renderImageSelectBar();
   result = undefined;
