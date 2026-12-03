@@ -29,8 +29,8 @@ import { cpAnywhereWasm } from './cp-anywhere-wasm';
  * options) => Promise<...> shape so pipeline.ts's segmentation dispatch
  * (src/pipeline.ts) can call it as a drop-in fourth backend. */
 
-export const CP_ANYWHERE_SEGMENTATION_VERSION = 'cp-anywhere-b762bcdffd18-nuclei-v1';
-export const CP_ANYWHERE_MEASUREMENT_VERSION = 'cp-anywhere-b762bcdffd18-measure-v1';
+export const CP_ANYWHERE_SEGMENTATION_VERSION = 'cp-anywhere-e1aeaba13a92-nuclei-v2';
+export const CP_ANYWHERE_MEASUREMENT_VERSION = 'cp-anywhere-e1aeaba13a92-measure-v1';
 
 export type CpAnywhereThresholdMethod = 'auto' | 'otsu' | 'otsu3' | 'manual' | 'robust-background';
 type CpAnywhereConcreteThresholdMethod = Exclude<CpAnywhereThresholdMethod, 'auto'>;
@@ -248,6 +248,83 @@ async function identifyWithConcreteConfig(
   }
 }
 
+/** Convex-hull area of a set of pixel-corner points (Andrew's monotone chain
+ * + shoelace). */
+function convexHullArea(points: Array<[number, number]>): number {
+  const sorted = [...new Set(points.map(([x, y]) => `${x},${y}`))]
+    .map((key) => key.split(',').map(Number) as [number, number])
+    .sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  if (sorted.length < 3) return 0;
+  const cross = (o: [number, number], a: [number, number], b: [number, number]) =>
+    (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const half = (input: Array<[number, number]>) => {
+    const hull: Array<[number, number]> = [];
+    for (const point of input) {
+      while (hull.length >= 2 && cross(hull[hull.length - 2]!, hull[hull.length - 1]!, point) <= 0)
+        hull.pop();
+      hull.push(point);
+    }
+    hull.pop();
+    return hull;
+  };
+  const ring = [...half(sorted), ...half([...sorted].reverse())];
+  let twice = 0;
+  for (let i = 0; i < ring.length; i++) {
+    const [x1, y1] = ring[i]!,
+      [x2, y2] = ring[(i + 1) % ring.length]!;
+    twice += x1 * y2 - x2 * y1;
+  }
+  return Math.abs(twice) / 2;
+}
+
+/** Pinch-free (convex-ish) lone objects are not clumps. Two touching nuclei
+ * measure about 0.88 or lower here (a clear neck between them); one
+ * ellipse-shaped nucleus measures about 0.96. */
+const LONE_OBJECT_MIN_SOLIDITY = 0.9;
+/** A lone object this large is more likely a blob filling the whole tile
+ * (no real foreground/background split) than a nucleus with a margin. */
+const LONE_OBJECT_MAX_TILE_FRACTION = 0.85;
+/** Objects smaller than this fraction of the largest count as specks, not
+ * as a second nucleus. */
+const LONE_OBJECT_SPECK_FRACTION = 0.1;
+
+/** True when `labels` holds exactly one real object (ignoring specks) that is
+ * solid (no pinch that would suggest touching nuclei) and leaves visible
+ * background around it. This is what an image cropped around a single nucleus
+ * looks like: declumping/watershed has nothing to separate there and would
+ * only carve the one nucleus into fragments (it scores well on count and
+ * size uniformity, so the scoring step alone can't be trusted to refuse it). */
+export function isLoneSolidObject(labels: Uint32Array, width: number, height: number): boolean {
+  const areaByLabel = new Map<number, number>();
+  for (const label of labels) if (label) areaByLabel.set(label, (areaByLabel.get(label) ?? 0) + 1);
+  if (!areaByLabel.size) return false;
+  const [largestLabel, largestArea] = [...areaByLabel.entries()].reduce((a, b) =>
+    b[1] > a[1] ? b : a,
+  );
+  const real = [...areaByLabel.values()].filter(
+    (area) => area >= largestArea * LONE_OBJECT_SPECK_FRACTION,
+  );
+  if (real.length !== 1) return false;
+  if (largestArea / labels.length > LONE_OBJECT_MAX_TILE_FRACTION) return false;
+  const corners: Array<[number, number]> = [];
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++) {
+      if (labels[y * width + x] !== largestLabel) continue;
+      const edge =
+        x === 0 ||
+        y === 0 ||
+        x === width - 1 ||
+        y === height - 1 ||
+        labels[y * width + x - 1] !== largestLabel ||
+        labels[y * width + x + 1] !== largestLabel ||
+        labels[(y - 1) * width + x] !== largestLabel ||
+        labels[(y + 1) * width + x] !== largestLabel;
+      if (edge) corners.push([x, y], [x + 1, y], [x, y + 1], [x + 1, y + 1]);
+    }
+  const hull = convexHullArea(corners);
+  return hull > 0 && largestArea / hull >= LONE_OBJECT_MIN_SOLIDITY;
+}
+
 async function segmentCpAnywhereAuto(
   pixels: Float64Array,
   width: number,
@@ -289,12 +366,14 @@ async function segmentCpAnywhereAuto(
       continue;
     }
     const score = scoreCpAnywhereSegmentation(result.labels);
-    if (
-      candidate.config.unclumpMethod === 'none' &&
-      candidate.config.watershedMethod === 'none' &&
-      score === -Infinity
-    )
-      baselineDegenerate = true;
+    const isBaseline =
+      candidate.config.unclumpMethod === 'none' && candidate.config.watershedMethod === 'none';
+    // An image cropped around one nucleus: the undeclumped mask already is
+    // that nucleus, and declump/watershed could only fragment it (see
+    // isLoneSolidObject). Keep the whole nucleus and skip the other candidates.
+    if (isBaseline && isLoneSolidObject(result.labels, width, height))
+      return { ...result, autoSelected: candidate.label };
+    if (isBaseline && score === -Infinity) baselineDegenerate = true;
     if (!best || score > best.score) best = { result, score, label: candidate.label };
   }
   if (!best) throw lastError instanceof Error ? lastError : new Error(String(lastError));

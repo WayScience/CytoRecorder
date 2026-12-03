@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
  * Bump COMMIT to track a newer cp-anywhere commit; rerun to rebuild. */
 export const CP_ANYWHERE_PIN = Object.freeze({
   repository: 'WayScience/cp-anywhere',
-  commit: 'b762bcdffd1825fab9be8cdbbc666b1c6638a34f', // tag v0.0.2
+  commit: 'e1aeaba13a92466a38d5881a2fcc51391f937246', // tag v0.0.4
   crate: 'cp_anywhere_wasm',
 });
 

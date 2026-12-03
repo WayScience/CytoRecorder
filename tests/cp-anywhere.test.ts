@@ -204,6 +204,113 @@ describe('automatic segmentation-technique selection (scoreCpAnywhereSegmentatio
   });
 });
 
+/** Small seeded generators so these fixtures are the same on every run. */
+function seededRandom(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => (state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 2 ** 32;
+}
+
+/** One textured, ellipse-shaped nucleus centred in a square crop with a dim
+ * background — what a dataset of per-nucleus crops looks like. */
+function nucleusCrop(size: number, rx: number, ry: number, texture: number, noise = 0.03) {
+  const random = seededRandom(7),
+    pixels = new Float64Array(size * size),
+    spots = Array.from({ length: 7 }, () => ({
+      x: size / 2 + (random() - 0.5) * rx * 1.2,
+      y: size / 2 + (random() - 0.5) * ry * 1.2,
+      sigma: 2 + random() * 3,
+      amplitude: random(),
+    }));
+  for (let y = 0; y < size; y++)
+    for (let x = 0; x < size; x++) {
+      const d = ((x - size / 2) / rx) ** 2 + ((y - size / 2) / ry) ** 2;
+      let value = 0.04 + 0.01 * random();
+      if (d < 1) {
+        value = 0.45 + 0.15 * (1 - d) + noise * (random() - 0.5);
+        for (const spot of spots)
+          value +=
+            texture *
+            spot.amplitude *
+            Math.exp(-((x - spot.x) ** 2 + (y - spot.y) ** 2) / (2 * spot.sigma ** 2));
+      } else value += 0.25 * Math.exp(-(d - 1) * 6); // soft edge
+      pixels[y * size + x] = value;
+    }
+  return pixels;
+}
+
+// Reported issue: on images that are already a crop of one nucleus (e.g. a
+// DAPI-only dataset of per-nucleus crops), auto segmentation segmented parts
+// of the nucleus instead of the whole nucleus. Declump/watershed fragments a
+// lone nucleus, and the fragments out-scored the single correct object.
+describe('single-nucleus crops stay one whole object', () => {
+  for (const [name, size, rx, ry, texture, noise] of [
+    ['small textured nucleus', 64, 14, 11, 0.3, 0.03],
+    ['nucleus filling ~30% of the crop', 64, 22, 18, 0.3, 0.03],
+    ['nucleus filling ~50% of the crop', 64, 28, 24, 0.4, 0.03],
+    ['large elongated nucleus', 96, 30, 22, 0.5, 0.03],
+    ['smooth nucleus with sensor noise', 64, 22, 18, 0, 0.03],
+  ] as const) {
+    it(`${name}`, async () => {
+      const pixels = nucleusCrop(size, rx, ry, texture, noise);
+      const result = await segmentCpAnywhereNuclei(pixels, size, size);
+      expect(result.objectCount).toBe(1);
+      expect(result.autoSelected).toBe('otsu/none/none');
+      // The one object covers the whole nucleus, not a piece of it.
+      const covered = [...result.labels].filter(Boolean).length;
+      expect(covered / (Math.PI * rx * ry)).toBeGreaterThan(0.9);
+      expect(covered / (Math.PI * rx * ry)).toBeLessThan(1.1);
+    });
+  }
+
+  it('still splits two touching nuclei in the same crop', async () => {
+    const size = 64,
+      pixels = new Float64Array(size * size).fill(0.05);
+    for (let y = 0; y < size; y++)
+      for (let x = 0; x < size; x++)
+        for (const cx of [20, 44]) {
+          const d = Math.hypot(x - cx, y - 32);
+          // Radius 12 discs whose edges just meet, bright centres, dimmer rim.
+          if (d < 12) pixels[y * size + x] = Math.max(pixels[y * size + x], 0.9 - 0.5 * (d / 12));
+        }
+    const result = await segmentCpAnywhereNuclei(pixels, size, size);
+    expect(result.objectCount).toBe(2);
+  });
+
+  it('isLoneSolidObject: solid one-object masks yes; pinched clumps, whole-tile blobs and empty masks no', async () => {
+    const { isLoneSolidObject } = await import('../src/segmentation/cp-anywhere');
+    const size = 40,
+      mask = (inside: (x: number, y: number) => boolean) => {
+        const labels = new Uint32Array(size * size);
+        for (let y = 0; y < size; y++)
+          for (let x = 0; x < size; x++) if (inside(x, y)) labels[y * size + x] = 1;
+        return labels;
+      };
+    expect(
+      isLoneSolidObject(
+        mask((x, y) => Math.hypot(x - 20, y - 20) < 10),
+        size,
+        size,
+      ),
+    ).toBe(true);
+    // Two discs meeting at a neck.
+    expect(
+      isLoneSolidObject(
+        mask((x, y) => Math.hypot(x - 10, y - 20) < 8 || Math.hypot(x - 30, y - 20) < 8),
+        size,
+        size,
+      ),
+    ).toBe(false);
+    expect(
+      isLoneSolidObject(
+        mask(() => true),
+        size,
+        size,
+      ),
+    ).toBe(false);
+    expect(isLoneSolidObject(new Uint32Array(size * size), size, size)).toBe(false);
+  });
+});
+
 describe('cp-anywhere object/image feature measurement (real WASM)', () => {
   it('measures exact area and mean intensity on the same bright square', async () => {
     const width = 6,
