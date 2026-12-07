@@ -1,8 +1,7 @@
 /** Shared lazy WASM loader for cp-anywhere (WayScience/cp-anywhere), used by
  * both src/segmentation/cp-anywhere.ts and src/features/cp-anywhere.ts so
  * they share one cached init across a tab/worker rather than double-loading
- * the ~1.3MB binary. See scripts/setup-cp-anywhere.mjs for how the vendored
- * `cp-anywhere` package is built (no npm release exists yet upstream). */
+ * the WASM binary. `cp-anywhere` is the published npm package. */
 
 let wasmReady: Promise<typeof import('cp-anywhere')> | undefined;
 

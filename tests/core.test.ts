@@ -83,6 +83,26 @@ describe('reproducible URL state', () => {
       /HTTP/,
     );
   });
+  it('preserves an explicit boundary channel, including channel zero, in shared URLs', () => {
+    const s = {
+      ...DEFAULT_SETTINGS,
+      segmentation: 'cp-anywhere',
+      channels: [1, 0],
+      segmentChannel: 1,
+      cpAnywhereTarget: 'cells',
+      cpAnywhereThreshold: 'autosegment',
+      cpAnywhereCellChannel: '0',
+    } as const;
+    const settings = { ...s, channels: [...s.channels] };
+    expect(parseSettings(settingsUrl(settings, 'https://example.org/'))).toEqual(settings);
+  });
+  it('requires a distinct, displayed cell boundary channel for paired AutoSegment', () => {
+    const url =
+      'https://example.org/?segmentation=cp-anywhere&cpAnywhereThreshold=autosegment&cpAnywhereTarget=cytoplasm&segmentChannel=0&channels=0,1';
+    expect(() => parseSettings(url)).toThrow(/Choose a membrane or cytoplasmic channel/);
+    expect(() => parseSettings(url + '&cpAnywhereCellChannel=0')).toThrow(/must be different/);
+    expect(() => parseSettings(url + '&cpAnywhereCellChannel=2')).toThrow(/Display channels/);
+  });
   it('rejects invalid cp-anywhere parameters', () => {
     expect(() => parseSettings('https://example.org/?cpAnywhereThreshold=not-a-method')).toThrow(
       /threshold method/,

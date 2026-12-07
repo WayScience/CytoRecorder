@@ -17,29 +17,6 @@ jobs:
         with:
           node-version: '22'
           cache: npm
-      - name: Cache vendored cp-anywhere WASM build
-        id: cp-anywhere-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: vendor/cp-anywhere/pkg
-          key: cp-anywhere-b762bcdffd1825fab9be8cdbbc666b1c6638a34f-${{ runner.os }}
-      - name: Cache cargo registry and wasm-pack binary
-        if: steps.cp-anywhere-cache.outputs.cache-hit != 'true'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/bin/wasm-pack
-          key: wasm-pack-cargo-${{ runner.os }}
-      - name: Install wasm-pack and the wasm32 Rust target
-        if: steps.cp-anywhere-cache.outputs.cache-hit != 'true'
-        run: |
-          rustup target add wasm32-unknown-unknown
-          command -v wasm-pack || cargo install wasm-pack --locked
-      # cp-anywhere (WayScience/cp-anywhere) is vendored from a pinned source
-      # commit, not an npm package (see scripts/setup-cp-anywhere.mjs) — it
-      # must exist before `npm ci`, which resolves it as a `file:` dependency.
-      - run: node scripts/setup-cp-anywhere.mjs
       - run: npm ci
       - run: npm run setup:assets
       - run: npm run format:check

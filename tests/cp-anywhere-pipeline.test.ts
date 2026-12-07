@@ -2,6 +2,69 @@ import { it, expect } from 'vitest';
 import { runPipeline, cellRow } from '../src/pipeline';
 import { DEFAULT_SETTINGS } from '../src/core';
 
+it('samples real AutoSegment cell and cytoplasm masks from separate channels', async () => {
+  const source = {
+    metadata: {
+      axes: [{ name: 'c' }, { name: 'y' }, { name: 'x' }],
+      levels: [{ path: '0', scale: [1, 1, 1], translation: [0, 0, 0] }],
+      channels: [
+        { name: 'DNA', color: 'FFFFFF' },
+        { name: 'Actin', color: 'FFFFFF' },
+      ],
+      labels: [],
+      version: '0.4',
+    },
+    stats: { requests: 0, bytes: 0, cacheHits: 0, objects: [] },
+    alignment: async () => ({
+      axes: ['c', 'y', 'x'],
+      shape: [2, 128, 128],
+      scale: [1, 1, 1],
+      translation: [0, 0, 0],
+    }),
+    readRegion: async (_level: number, { channel }: { channel: number }) =>
+      Uint16Array.from({ length: 128 * 128 }, (_, i) => {
+        const d = Math.hypot((i % 128) - 64, Math.floor(i / 128) - 64);
+        const radius = channel === 0 ? 12 : 25;
+        return d < radius ? Math.round(30000 - (10000 * d) / radius) : 600;
+      }),
+  };
+  const settings = {
+    ...DEFAULT_SETTINGS,
+    channels: [0, 1],
+    segmentChannel: 0,
+    cpAnywhereCellChannel: '1',
+    segmentation: 'cp-anywhere',
+    cpAnywhereThreshold: 'autosegment',
+    tile: 128,
+    count: 1,
+    minArea: 1,
+    maxArea: 1_000_000,
+  } as const;
+  const run = (cpAnywhereTarget: 'nuclei' | 'cells' | 'cytoplasm') =>
+    runPipeline(
+      { ...settings, channels: [...settings.channels], cpAnywhereTarget },
+      {
+        source,
+        signal: new AbortController().signal,
+      },
+    );
+  const [nuclei, cells, cytoplasm] = await Promise.all([
+    run('nuclei'),
+    run('cells'),
+    run('cytoplasm'),
+  ]);
+  expect(cells.cells).toHaveLength(1);
+  expect(cytoplasm.cells).toHaveLength(1);
+  expect(cells.cells[0]!.area).toBeGreaterThan(nuclei.cells[0]!.area);
+  expect(cytoplasm.cells[0]!.area).toBeLessThan(cells.cells[0]!.area);
+  const selected = cytoplasm.cells[0]!;
+  expect(selected.mask[(64 - selected.crop.y) * selected.crop.width + 64 - selected.crop.x]).toBe(
+    0,
+  );
+  expect(selected.cell_id).not.toBe(cells.cells[0]!.cell_id);
+  expect(cellRow(selected).model_id).toContain('cytoplasm');
+});
+
 // Real end-to-end check that cp-anywhere segmentation and CP feature
 // measurement are actually wired into runPipeline()/cellRow() — not just
 // unit-tested in isolation against the WASM wrapper modules.

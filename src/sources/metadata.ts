@@ -25,6 +25,22 @@ export interface PlaneRequest extends Region {
   t: number;
   channel: number;
 }
+const MICROMETERS_PER_UNIT: Record<string, number> = {
+  angstrom: 1e-4,
+  nanometer: 1e-3,
+  micrometer: 1,
+  millimeter: 1e3,
+  centimeter: 1e4,
+  meter: 1e6,
+};
+/** Size of one pixel in micrometers, from an NGFF axis `unit` and the scale
+ * of that axis at the level in use; undefined when the unit is missing or not
+ * a length the segmentation size estimate can use (e.g. "pixel"). */
+export function pixelSizeMicrometers(unit: string | undefined, scale: number): number | undefined {
+  const perUnit = unit ? MICROMETERS_PER_UNIT[unit.toLowerCase()] : undefined;
+  const size = perUnit === undefined ? undefined : scale * perUnit;
+  return size !== undefined && Number.isFinite(size) && size > 0 ? size : undefined;
+}
 export interface Alignment {
   axes: string[];
   shape: number[];

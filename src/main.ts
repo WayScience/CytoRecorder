@@ -30,10 +30,10 @@ $('#app').innerHTML = `
 <form id="settings"><label for="preset">Sample dataset</label><select id="preset"><option value="reference">BIA · discover a new image</option><option value="labels">IDR0076 · verified cell labels</option><option value="idr0033">IDR0033 · supplied source</option><option value="custom">Your OME-Zarr image</option></select>
 <label for="source">OME-Zarr image-group URL</label><input id="source" name="source" type="url" required spellcheck="false"><p class="hint">An image group, not a plate or array. Direct HTTPS reads; no server upload.</p>
 <button type="button" id="inspect" class="secondary full">Inspect metadata</button><div id="metadata" class="metadata" hidden></div>
-<div class="two"><div><label for="reader">Image reader</label><select id="reader"><option value="duckdb-zarr">DuckDB-Zarr</option></select></div><div><label for="segmentation">Find objects with</label><select id="segmentation"><option value="classical">Classical baseline</option><option value="model">Pretrained nuclei model (StarDist DSB2018)</option><option value="cp-anywhere">CP-anywhere (nuclei, CellProfiler-compatible)</option><option value="labels">Existing labels</option></select></div></div>
+<div class="two"><div><label for="reader">Image reader</label><select id="reader"><option value="duckdb-zarr">DuckDB-Zarr</option></select></div><div><label for="segmentation">Find objects with</label><select id="segmentation"><option value="classical">Classical baseline</option><option value="model">Pretrained nuclei model (StarDist DSB2018)</option><option value="cp-anywhere">CP-anywhere (CellProfiler-compatible)</option><option value="labels">Existing labels</option></select></div></div>
 <p id="backend-note" class="hint">Threshold + connected components. A baseline, not validated cell segmentation.</p>
 <div id="label-field" hidden><label for="labelPath">Label group name or HTTPS URL</label><input id="labelPath" placeholder="Auto-detect from image labels" spellcheck="false"></div>
-<div id="cp-anywhere-field" hidden><div class="three"><div><label for="cpAnywhereThreshold">CP-anywhere threshold</label><select id="cpAnywhereThreshold"><option value="auto">Auto (try several, pick best)</option><option value="otsu">Otsu (2-class)</option><option value="otsu3">Otsu (3-class)</option><option value="robust-background">Robust background</option><option value="manual">Manual value</option></select></div><div><label for="cpAnywhereThresholdValue">Manual threshold</label><input id="cpAnywhereThresholdValue" placeholder="Only if Manual" type="number" step="any"></div><div><label for="cpAnywhereUnclump">Declump touching nuclei</label><select id="cpAnywhereUnclump"><option value="intensity">By intensity</option><option value="shape">By shape</option><option value="none">None (merge)</option></select></div></div><div class="three"><div><label for="cpAnywhereWatershed">Watershed method</label><select id="cpAnywhereWatershed"><option value="intensity">By intensity</option><option value="shape">By shape</option><option value="propagate">Propagate</option><option value="none">None</option></select></div><div><label for="cpAnywhereMinDiameter">Min diameter / px</label><input id="cpAnywhereMinDiameter" type="number" min="0"></div><div><label for="cpAnywhereMaxDiameter">Max diameter / px</label><input id="cpAnywhereMaxDiameter" placeholder="0 = unbounded" type="number" min="0"></div></div></div>
+<div id="cp-anywhere-field" hidden><div class="two"><div><label for="cpAnywhereTarget">Segment</label><select id="cpAnywhereTarget"><option value="nuclei">Nuclei</option><option value="cells">Whole cells (experimental)</option><option value="cytoplasm">Cytoplasm (experimental)</option></select></div><div id="cp-cell-channel-field" hidden><label for="cpAnywhereCellChannel">Cell boundary channel</label><input id="cpAnywhereCellChannel" type="number" min="0" step="1" placeholder="Channel index"></div></div><div class="three"><div><label for="cpAnywhereThreshold">CP-anywhere threshold</label><select id="cpAnywhereThreshold"><option value="auto">Auto (fast)</option><option value="autosegment">AutoSegment (experimental)</option><option value="otsu">Otsu (2-class)</option><option value="otsu3">Otsu (3-class)</option><option value="robust-background">Robust background</option><option value="manual">Manual value</option></select></div><div><label for="cpAnywhereThresholdValue">Manual threshold</label><input id="cpAnywhereThresholdValue" placeholder="Only if Manual" type="number" step="any"></div><div><label for="cpAnywhereUnclump">Declump touching nuclei</label><select id="cpAnywhereUnclump"><option value="intensity">By intensity</option><option value="shape">By shape</option><option value="none">None (merge)</option></select></div></div><div class="three"><div><label for="cpAnywhereWatershed">Watershed method</label><select id="cpAnywhereWatershed"><option value="intensity">By intensity</option><option value="shape">By shape</option><option value="propagate">Propagate</option><option value="none">None</option></select></div><div><label for="cpAnywhereMinDiameter">Min diameter / px (0 = auto)</label><input id="cpAnywhereMinDiameter" type="number" min="0"></div><div><label for="cpAnywhereMaxDiameter">Max diameter / px</label><input id="cpAnywhereMaxDiameter" placeholder="0 = unbounded" type="number" min="0"></div></div></div>
 <div class="three"><div><label for="level">Level</label><input id="level" type="number" min="0" max="12" step="1"></div><div><label for="t">Time index</label><input id="t" type="number" min="0" step="1"></div><div><label for="z">Z index</label><input id="z" type="number" min="0" step="1"></div></div>
 <p class="plane-note">Exactly one Z slice. No volume. No projection.</p>
 <div class="two"><div><label for="channels">Display channels</label><input id="channels" pattern="[0-9]+(,[0-9]+)*" placeholder="0,1,2"></div><div><label for="segmentChannel">Segment channel</label><input id="segmentChannel" type="number" min="0" step="1"></div></div>
@@ -278,7 +278,15 @@ function backendNote() {
   const backend = select('segmentation').value;
   $('#label-field').hidden = backend !== 'labels';
   $('#cp-anywhere-field').hidden = backend !== 'cp-anywhere';
-  const autoThreshold = select('cpAnywhereThreshold').value === 'auto';
+  const cpAnywhere = backend === 'cp-anywhere';
+  const paired = cpAnywhere && select('cpAnywhereTarget').value !== 'nuclei';
+  const method = select('cpAnywhereThreshold');
+  method.disabled = paired;
+  if (paired) method.value = 'autosegment';
+  $('#cp-cell-channel-field').hidden = !paired;
+  $('label[for="segmentChannel"]').textContent = cpAnywhere ? 'Nuclear channel' : 'Segment channel';
+  const threshold = method.value;
+  const autoThreshold = threshold === 'auto' || threshold === 'autosegment';
   select('cpAnywhereUnclump').closest('div')!.hidden = autoThreshold;
   select('cpAnywhereWatershed').closest('div')!.hidden = autoThreshold;
   $('#backend-note').textContent =
@@ -287,7 +295,11 @@ function backendNote() {
       : backend === 'model'
         ? 'StarDist DSB2018, a pretrained 2D nuclei model. Nuclei are not whole-cell boundaries.'
         : backend === 'cp-anywhere'
-          ? 'CellProfiler-compatible nuclei segmentation. "Auto" tries several real threshold/declump/watershed combinations per tile and keeps the best-scoring one (not upstream\'s Python-only AutoSegment, which also quality-gates and offers StarDist/InstanSeg/SplineDist). Whole-cell/cytoplasm segmentation is not yet available in this build.'
+          ? paired
+            ? 'Choose a nuclear channel and a different membrane or cytoplasmic channel. Include both indices in Display channels, then click Sample objects. Boundaries are experimental and may include expanded nuclei.'
+            : threshold === 'autosegment'
+              ? 'CP-anywhere searches for a nuclei segmentation and can reject a tile. Diameter limits filter the result after the search.'
+              : 'CellProfiler-compatible nuclei segmentation. Fast Auto compares a small set of threshold and declumping settings. Results are nuclei, not whole cells.'
           : 'Threshold + connected components. A baseline, not validated cell segmentation.';
 }
 function setSettingsOpen(open: boolean) {
@@ -345,6 +357,11 @@ function autoRerun() {
 select('segmentation').onchange = () => {
   backendNote();
   autoRerun();
+};
+select('cpAnywhereTarget').onchange = () => {
+  // Let the user finish assigning channel roles before starting a paired run.
+  backendNote();
+  if (select('cpAnywhereTarget').value === 'nuclei') autoRerun();
 };
 select('cpAnywhereThreshold').onchange = () => {
   backendNote();
@@ -1176,7 +1193,9 @@ function displayMetadata(
       : settings.segmentation === 'classical'
         ? 'Threshold-connected components, not validated cells.'
         : settings.segmentation === 'cp-anywhere'
-          ? 'Exploratory CellProfiler-compatible nuclei, not validated cells.'
+          ? settings.cpAnywhereTarget === 'nuclei'
+            ? 'Exploratory CellProfiler-compatible nuclei, not validated cells.'
+            : `Exploratory ${settings.cpAnywhereTarget === 'cells' ? 'whole-cell' : 'cytoplasm'} masks from AutoSegment.`
           : 'Archive-supplied instance labels.';
   if (showPlane)
     $('#image-plane').textContent =
@@ -1364,6 +1383,8 @@ function describeSegmentation(run: RunResult): string {
   if (s.segmentation === 'labels') return 'existing archive labels';
   if (s.segmentation === 'classical') return 'the classical threshold baseline';
   if (s.segmentation === 'model') return 'the pretrained nuclei model';
+  if (s.cpAnywhereTarget !== 'nuclei')
+    return `CP-anywhere AutoSegment (${s.cpAnywhereTarget === 'cells' ? 'whole cells' : 'cytoplasm'})`;
   const auto = /-auto\(([^/)]+)/.exec(run.model_id)?.[1];
   return `CP-anywhere (${auto ?? s.cpAnywhereThreshold})`;
 }

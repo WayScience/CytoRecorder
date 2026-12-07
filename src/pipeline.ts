@@ -11,6 +11,7 @@ import {
   type Region,
 } from './core';
 import {
+  pixelSizeMicrometers,
   validateLabelAlignment,
   type Alignment,
   type NgffMetadata,
@@ -138,6 +139,12 @@ export async function runPipeline(
       width = alignment.shape[axes.indexOf('x')],
       height = alignment.shape[axes.indexOf('y')];
     const channels = axes.includes('c') ? alignment.shape[axes.indexOf('c')] : 1;
+    // Lets cp-anywhere's size estimate stay physically plausible, so the same
+    // field gives the same nuclei at every pyramid level.
+    const pixelSizeUm = pixelSizeMicrometers(
+      source.metadata.axes.find((axis) => axis.name === 'x')?.unit,
+      alignment.scale[axes.indexOf('x')] ?? 0,
+    );
     if (s.channels.some((c) => c >= channels))
       throw Error(`Channel out of bounds: image has ${channels} channels`);
     for (const name of ['t', 'z'] as const) {
@@ -150,9 +157,14 @@ export async function runPipeline(
       tiles: TileResult[] = [],
       warnings: string[] = [];
     const seen = new Set<string>();
+    const seenCpWarnings = new Set<string>();
     let imageHash = 2166136261;
     for (const char of s.source) imageHash = Math.imul(imageHash ^ char.charCodeAt(0), 16777619);
     const namespace = (imageHash >>> 0).toString(16);
+    const objectKind =
+      s.segmentation === 'cp-anywhere' && s.cpAnywhereTarget !== 'nuclei'
+        ? `${s.segmentation}-${s.cpAnywhereTarget}-C${s.segmentChannel}-${Number(s.cpAnywhereCellChannel)}`
+        : s.segmentation;
     let modelId = 'none';
     total = windows.length;
     if (s.segmentation === 'classical')
@@ -217,14 +229,23 @@ export async function runPipeline(
           },
         );
       } else if (s.segmentation === 'cp-anywhere') {
-        const { segmentCpAnywhereNuclei, CP_ANYWHERE_SEGMENTATION_VERSION } =
-          await import('./segmentation/cp-anywhere');
+        const {
+          segmentCpAnywhereNuclei,
+          CP_ANYWHERE_COMPARTMENT_VERSION,
+          CP_ANYWHERE_SEGMENTATION_VERSION,
+        } = await import('./segmentation/cp-anywhere');
+        const plane = planes[s.channels.indexOf(s.segmentChannel)];
+        const boundaryIndex =
+          s.cpAnywhereTarget === 'nuclei' ? undefined : Number(s.cpAnywhereCellChannel);
         const result = await segmentCpAnywhereNuclei(
-          Float32Array.from(planes[s.channels.indexOf(s.segmentChannel)]),
+          s.cpAnywhereThreshold === 'autosegment' ? plane : Float32Array.from(plane),
           window.width,
           window.height,
           {
             thresholdMethod: s.cpAnywhereThreshold,
+            target: s.cpAnywhereTarget,
+            cellPixels:
+              boundaryIndex === undefined ? undefined : planes[s.channels.indexOf(boundaryIndex)],
             ...(s.cpAnywhereThresholdValue !== ''
               ? { threshold: Number(s.cpAnywhereThresholdValue) }
               : {}),
@@ -232,12 +253,22 @@ export async function runPipeline(
             watershedMethod: s.cpAnywhereWatershed,
             minDiameter: s.cpAnywhereMinDiameter,
             maxDiameter: s.cpAnywhereMaxDiameter > 0 ? s.cpAnywhereMaxDiameter : Infinity,
+            pixelSizeUm,
           },
         );
         labels = result.labels;
-        modelId = result.autoSelected
-          ? `${CP_ANYWHERE_SEGMENTATION_VERSION}-auto(${result.autoSelected})`
-          : CP_ANYWHERE_SEGMENTATION_VERSION;
+        const version =
+          boundaryIndex === undefined
+            ? CP_ANYWHERE_SEGMENTATION_VERSION
+            : CP_ANYWHERE_COMPARTMENT_VERSION;
+        modelId = result.autoSelected ? `${version}-auto(${result.autoSelected})` : version;
+        // cp-anywhere's own observations (no background left, declumping with
+        // no size, ...), reported once per kind however many tiles repeat them.
+        for (const note of result.warnings ?? [])
+          if (!seenCpWarnings.has(note.code)) {
+            seenCpWarnings.add(note.code);
+            warnings.push(`CP-anywhere: ${note.message}`);
+          }
         if (result.lowConfidence)
           warnings.push(
             'CP-anywhere\'s "auto" selection found only scattered fragments of a much larger, undifferentiated thresholded region on this image/channel — likely not real nucleus boundaries. Try the pretrained nuclei model, or a manual CP-anywhere threshold value.',
@@ -343,7 +374,7 @@ export async function runPipeline(
             ax(name) < 0 ? 0 : alignment.translation[ax(name)] + scale(name) * v;
         cells.push({
           ...object,
-          cell_id: `${namespace}-${s.segmentation}-L${s.level}-T${s.t}-Z${s.z}-I${identity}`,
+          cell_id: `${namespace}-${objectKind}-L${s.level}-T${s.t}-Z${s.z}-I${identity}`,
           source: s.source,
           reader: s.reader,
           segmentation: s.segmentation,

@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { segmentCpAnywhereNuclei } from '../src/segmentation/cp-anywhere';
+import { needsIntensityScaling, segmentCpAnywhereNuclei } from '../src/segmentation/cp-anywhere';
+import { pixelSizeMicrometers } from '../src/sources/metadata';
 import { measureCpAnywhereObjects } from '../src/features/cp-anywhere';
 
-/** Real cp-anywhere WASM (vendored by scripts/setup-cp-anywhere.mjs, built
- * from a pinned WayScience/cp-anywhere commit), not a mock. A tiny bright
+/** Real cp-anywhere WASM (the `cp-anywhere` npm package), not a mock. A tiny bright
  * 2x2 square on a dark field has an exactly known answer: one object,
  * area 4, mean intensity equal to the square's own fill value — the same
  * oracle-style assertion this project uses elsewhere (core.test.ts etc.). */
@@ -309,6 +309,140 @@ describe('single-nucleus crops stay one whole object', () => {
     ).toBe(false);
     expect(isLoneSolidObject(new Uint32Array(size * size), size, size)).toBe(false);
   });
+});
+
+/** A DAPI-like field: bright, textured, 14-unit-wide nuclei (some touching in
+ * pairs) on a dim background, as raw 16-bit counts (nothing is within 0 to 1,
+ * like a real microscope plane). The same field can be rendered at any
+ * `pixelsPerUnit`, standing in for different pyramid levels. */
+function nucleiField(pixelsPerUnit: number) {
+  const random = seededRandom(11),
+    extent = 420,
+    centers: Array<[number, number]> = [];
+  for (let row = 0; row < 5; row++)
+    for (let col = 0; col < 5; col++)
+      centers.push([45 + col * 80 + (random() - 0.5) * 24, 45 + row * 80 + (random() - 0.5) * 24]);
+  // Three touching pairs: add a second nucleus 13 units from an existing one.
+  for (const index of [3, 11, 19]) {
+    const [x, y] = centers[index]!;
+    centers.push([x + 13, y + 3]);
+  }
+  const spots = centers.map(() =>
+      Array.from({ length: 5 }, () => ({
+        dx: (random() - 0.5) * 9,
+        dy: (random() - 0.5) * 9,
+        amplitude: 0.5 + random(),
+      })),
+    ),
+    size = Math.round(extent * pixelsPerUnit),
+    pixels = new Float64Array(size * size),
+    noise = seededRandom(5);
+  for (let py = 0; py < size; py++)
+    for (let px = 0; px < size; px++) {
+      const x = px / pixelsPerUnit,
+        y = py / pixelsPerUnit;
+      let value = 300 + 60 * noise();
+      centers.forEach(([cx, cy], i) => {
+        const distance = Math.hypot(x - cx, y - cy);
+        if (distance > 12) return;
+        let nucleus = 4200 / (1 + Math.exp((distance - 7) / 0.8));
+        for (const spot of spots[i]!)
+          nucleus +=
+            1400 *
+            spot.amplitude *
+            Math.exp(-((x - cx - spot.dx) ** 2 + (y - cy - spot.dy) ** 2) / (2 * 1.8 ** 2));
+        value += nucleus * (distance < 7 ? 1 : 1 / (1 + Math.exp((distance - 7) / 0.8)) / 0.5 / 2);
+      });
+      pixels[py * size + px] = Math.round(value);
+    }
+  return { pixels, size, nuclei: centers.length };
+}
+
+describe('upstream AutoSegment', () => {
+  it('returns the native result on a rectangular raw-count field', async () => {
+    const width = 72,
+      height = 48;
+    const pixels = Uint16Array.from({ length: width * height }, (_, i) => {
+      const d = Math.hypot((i % width) - 37, Math.floor(i / width) - 24);
+      return d < 16 ? Math.round(28000 - 800 * d) : 600;
+    });
+    const result = await segmentCpAnywhereNuclei(pixels, width, height, {
+      thresholdMethod: 'autosegment',
+    });
+    expect(result.autoSelected).toMatch(/^AutoSegment\//);
+    expect(result.objectCount).toBe(1);
+    expect(result.labels[24 * width + 37]).toBe(1);
+    expect(result.labels[0]).toBe(0);
+  });
+  it('requests review without inventing objects on a flat field', async () => {
+    const pixels = new Float64Array(64 * 64).fill(0.3);
+    const result = await segmentCpAnywhereNuclei(pixels, 64, 64, {
+      thresholdMethod: 'autosegment',
+    });
+    expect(result.objectCount).toBe(0);
+    expect(result.labels.some(Boolean)).toBe(false);
+    expect(result.warnings?.[0]?.message).toContain('leaving no background');
+  });
+});
+
+// Reported on BioImage Archive S-BIAD1323 (a DAPI field read at pyramid level
+// 2): auto segmentation returned thousands of tiny objects instead of ~1000
+// nuclei. Two causes: raw counts above 1 broke the Otsu threshold (it capped
+// at 1, so everything was foreground), and declumping had no idea how big a
+// nucleus is, so it split at every intensity peak. cp-anywhere (0.0.5) now
+// does both itself: percentile rescaling and an estimated typical diameter.
+describe('nucleus size drives auto segmentation', () => {
+  it('asks for rescaling only when a plane holds raw counts outside 0 to 1', () => {
+    expect(needsIntensityScaling(Float64Array.from([200, 400, 800, 25600]))).toBe(true);
+    expect(needsIntensityScaling(Float32Array.from([-0.1, 0.5]))).toBe(true);
+    expect(needsIntensityScaling(Float64Array.from([0, 0.25, 0.5, 1]))).toBe(false);
+  });
+
+  it("reports cp-anywhere's own size estimate and has no out-of-range warning after rescaling", async () => {
+    const { pixels, size } = nucleiField(1);
+    const result = await segmentCpAnywhereNuclei(pixels, size, size, { pixelSizeUm: 1 });
+    expect(result.size?.source).toBe('estimated');
+    // Nuclei here are ~14 units wide at 1 unit per pixel.
+    expect(result.size!.typicalDiameterPx).toBeGreaterThan(10);
+    expect(result.size!.typicalDiameterPx).toBeLessThan(20);
+    expect(result.warnings?.some((w) => w.code === 'pixels_outside_threshold_range')).toBeFalsy();
+  });
+
+  it('an explicit minimum diameter turns the automatic size off', async () => {
+    const { pixels, size } = nucleiField(1);
+    const result = await segmentCpAnywhereNuclei(pixels, size, size, { minDiameter: 8 });
+    expect(result.size).toBeUndefined();
+  });
+
+  it('reads the pixel size in micrometers from NGFF units', () => {
+    expect(pixelSizeMicrometers('micrometer', 1.376)).toBeCloseTo(1.376);
+    expect(pixelSizeMicrometers('nanometer', 650)).toBeCloseTo(0.65);
+    expect(pixelSizeMicrometers('millimeter', 0.001)).toBeCloseTo(1);
+    expect(pixelSizeMicrometers('pixel', 1)).toBeUndefined();
+    expect(pixelSizeMicrometers(undefined, 1)).toBeUndefined();
+    expect(pixelSizeMicrometers('micrometer', 0)).toBeUndefined();
+  });
+
+  for (const pixelsPerUnit of [0.5, 1, 2]) {
+    it(`finds about one object per nucleus at ${pixelsPerUnit} px per unit, with or without the pixel size`, async () => {
+      const { pixels, size, nuclei } = nucleiField(pixelsPerUnit);
+      for (const options of [{}, { pixelSizeUm: 1 / pixelsPerUnit }]) {
+        const result = await segmentCpAnywhereNuclei(pixels, size, size, options);
+        // Raw counts must not collapse the threshold to 1 (everything foreground).
+        expect(result.lowConfidence).toBeUndefined();
+        const areas = new Map<number, number>();
+        for (const label of result.labels) if (label) areas.set(label, (areas.get(label) ?? 0) + 1);
+        // Within 15% of the true count, not thousands of fragments.
+        expect(result.objectCount).toBeGreaterThanOrEqual(Math.floor(nuclei * 0.85));
+        expect(result.objectCount).toBeLessThanOrEqual(Math.ceil(nuclei * 1.15));
+        // No crowd of tiny pieces: nearly every object is nucleus-sized
+        // (a 14-unit nucleus covers ~150 units^2).
+        const unitsSquared = 1 / pixelsPerUnit ** 2,
+          small = [...areas.values()].filter((area) => area * unitsSquared < 40).length;
+        expect(small).toBeLessThanOrEqual(Math.ceil(nuclei * 0.1));
+      }
+    });
+  }
 });
 
 describe('cp-anywhere object/image feature measurement (real WASM)', () => {

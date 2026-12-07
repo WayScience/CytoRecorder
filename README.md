@@ -57,6 +57,12 @@ Single image mode displays the whole image for PNG/TIFF files and shows a whole-
 
 The checked-in [manifest](public/datasets.json) records verified versions, shapes, channels, transforms and defaults. [Dataset qualification](docs/dataset-qualification.md) contains original-byte and independent Python evidence.
 
+## Segment nuclei, whole cells, or cytoplasm
+
+Under Settings → Find objects with, choose CP-anywhere, then choose what to segment. Nuclei need one nuclear channel (for example, DAPI). Experimental whole-cell and cytoplasm modes use AutoSegment and need a distinct membrane or cytoplasmic marker. Include both channel indices in Display channels and assign them explicitly. Cytoplasm is the predicted whole-cell mask with the nucleus removed; these are exploratory masks, not validated cell boundaries. Organelle segmentation is not offered.
+
+[Try whole cells on the IDR0033 Cell Painting example](https://wayscience.github.io/CytoRecorder/?source=https%3A%2F%2Flivingobjects.ebi.ac.uk%2Fidr%2Fzarr%2Fv0.5%2Fidr0033A%2FBR00109990_C2.zarr%2F0%2F&segmentation=cp-anywhere&cpAnywhereTarget=cells&cpAnywhereThreshold=autosegment&cpAnywhereCellChannel=3&segmentChannel=0&channels=0%2C3&level=1&tile=512&count=1&seed=42&minArea=20&maxArea=100000&target=10&cpFeatures=false&cropSize=128). It uses channel 0 (Nuclei) and channel 3 (Actin/Golgi/Membrane). Use the same settings with Cytoplasm to compare the masks.
+
 ## What runs where
 
 - **DuckDB-Zarr:** the actual image and label decoder, running in DuckDB-WASM inside the processing worker. Bounded browser downloads supply complete single-chunk in-memory views containing unchanged source payloads; SQL extracts native pixels and restores their original coordinates. No Zarrita fallback.

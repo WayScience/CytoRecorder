@@ -19,7 +19,9 @@ export interface Crop extends Region {
 }
 export type ReaderBackend = 'browser' | 'duckdb-zarr';
 export type SegmentBackend = 'labels' | 'model' | 'classical' | 'cp-anywhere';
-export type CpAnywhereThresholdMethod = 'auto' | 'otsu' | 'otsu3' | 'manual' | 'robust-background';
+export type CpAnywhereThresholdMethod =
+  'auto' | 'autosegment' | 'otsu' | 'otsu3' | 'manual' | 'robust-background';
+export type CpAnywhereTarget = 'nuclei' | 'cells' | 'cytoplasm';
 export type CpAnywhereUnclumpMethod = 'none' | 'intensity' | 'shape';
 export type CpAnywhereWatershedMethod = 'none' | 'intensity' | 'shape' | 'propagate';
 export interface Settings {
@@ -50,6 +52,9 @@ export interface Settings {
    * `measure()`) alongside every segmentation backend's own output. */
   cpFeatures: boolean;
   cpAnywhereThreshold: CpAnywhereThresholdMethod;
+  cpAnywhereTarget: CpAnywhereTarget;
+  /** Channel index as entered; empty means no cell boundary marker was selected. */
+  cpAnywhereCellChannel: string;
   /** Only used when cpAnywhereThreshold === 'manual'; '' otherwise (same
    * empty-string-sentinel convention as classicalThreshold). */
   cpAnywhereThresholdValue: string;
@@ -85,6 +90,8 @@ export const DEFAULT_SETTINGS: Settings = {
   modelVersion: 'stardist-dsb2018-90430209',
   cpFeatures: true,
   cpAnywhereThreshold: 'auto',
+  cpAnywhereTarget: 'nuclei',
+  cpAnywhereCellChannel: '',
   cpAnywhereThresholdValue: '',
   cpAnywhereUnclump: 'intensity',
   cpAnywhereWatershed: 'intensity',
@@ -293,8 +300,25 @@ export function validateSettings(s: Settings): Settings {
   if (!s.channels.includes(s.segmentChannel))
     throw Error('Segmentation channel must be selected for display');
   if (s.seed.length > 128 || s.labelPath.length > 2048) throw Error('Seed or label path too long');
-  if (!['otsu', 'otsu3', 'manual', 'robust-background', 'auto'].includes(s.cpAnywhereThreshold))
+  if (
+    !['otsu', 'otsu3', 'manual', 'robust-background', 'auto', 'autosegment'].includes(
+      s.cpAnywhereThreshold,
+    )
+  )
     throw Error('Invalid cp-anywhere threshold method');
+  if (!['nuclei', 'cells', 'cytoplasm'].includes(s.cpAnywhereTarget))
+    throw Error('Invalid CP-anywhere segmentation target');
+  if (s.segmentation === 'cp-anywhere' && s.cpAnywhereTarget !== 'nuclei') {
+    if (s.cpAnywhereThreshold !== 'autosegment')
+      throw Error('Whole cells and cytoplasm require AutoSegment');
+    const channel = Number(s.cpAnywhereCellChannel);
+    if (!/^\d+$/.test(s.cpAnywhereCellChannel) || !Number.isSafeInteger(channel))
+      throw Error('Choose a membrane or cytoplasmic channel for whole cells or cytoplasm');
+    if (channel === s.segmentChannel)
+      throw Error('The nuclear and cell boundary channels must be different');
+    if (!s.channels.includes(channel))
+      throw Error('Include the cell boundary channel in Display channels');
+  }
   if (s.cpAnywhereThresholdValue !== '' && !Number.isFinite(Number(s.cpAnywhereThresholdValue)))
     throw Error('Invalid cp-anywhere manual threshold');
   if (!['none', 'intensity', 'shape'].includes(s.cpAnywhereUnclump))

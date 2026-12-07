@@ -1,39 +1,19 @@
-import type { Pixels } from '../core';
-import type { SegmentationOptions } from './index';
+import {
+  extractObjects,
+  type CpAnywhereTarget,
+  type CpAnywhereThresholdMethod,
+  type Pixels,
+} from '../core';
+import { normalizePercentile, type SegmentationOptions } from './index';
 import { cpAnywhereWasm } from './cp-anywhere-wasm';
 
-/** Nuclei-centric segmentation via cp-anywhere's `identifyPrimaryObjects` —
- * the same oracle-verified CellProfiler-compatible core as the native/Python
- * build (see WayScience/cp-anywhere docs/segmentation-coverage.md: 100/100
- * fixtures exact in both native and this WASM build). cp-anywhere's own
- * WASM crate does not yet expose IdentifySecondaryObjects/TertiaryObjects
- * (whole-cell/cytoplasm segmentation): this module is nuclei-only until
- * that lands upstream.
- *
- * `thresholdMethod: 'auto'` (this module's default) is NOT upstream's
- * Python-only `cp_anywhere.autosegment` module — that is a much larger
- * five-stage system (image-quality gating, seeded random parameter search,
- * tuning/held-out splits, multiple segmentation pipelines including
- * StarDist/InstanSeg/SplineDist, HTML reporting) confirmed, as of this
- * writing, to still be Python-only with no WASM binding at all (verified
- * directly against the real `crates/cp_anywhere_wasm/src/lib.rs` export
- * list: only `identifyPrimaryObjects` and the `measure*` family). "Auto"
- * here is a small, honest, in-browser analogue built from that one real
- * primitive: it runs a short fixed grid of cp-anywhere's own documented
- * threshold/declump/watershed combinations and keeps the result that
- * scores best by `scoreCpAnywhereSegmentation` below — automatic technique
- * selection using cp-anywhere's real segmentation core, not a reimplementation
- * of its Python orchestration layer.
- *
- * Matches `segmentClassical`/`segmentModel`'s exact (pixels, width, height,
- * options) => Promise<...> shape so pipeline.ts's segmentation dispatch
- * (src/pipeline.ts) can call it as a drop-in fourth backend. */
+/** App-side 'auto' remains the fast legacy grid. 'autosegment' runs the
+ * upstream WASM search directly, with no fallback to the grid. */
+export const CP_ANYWHERE_SEGMENTATION_VERSION = 'cp-anywhere-0.0.7-nuclei-v4';
+export const CP_ANYWHERE_COMPARTMENT_VERSION = 'cp-anywhere-0.0.7-compartments-v1';
+export const CP_ANYWHERE_MEASUREMENT_VERSION = 'cp-anywhere-0.0.7-measure-v2';
 
-export const CP_ANYWHERE_SEGMENTATION_VERSION = 'cp-anywhere-e1aeaba13a92-nuclei-v2';
-export const CP_ANYWHERE_MEASUREMENT_VERSION = 'cp-anywhere-e1aeaba13a92-measure-v1';
-
-export type CpAnywhereThresholdMethod = 'auto' | 'otsu' | 'otsu3' | 'manual' | 'robust-background';
-type CpAnywhereConcreteThresholdMethod = Exclude<CpAnywhereThresholdMethod, 'auto'>;
+type CpAnywhereConcreteThresholdMethod = Exclude<CpAnywhereThresholdMethod, 'auto' | 'autosegment'>;
 export type CpAnywhereUnclumpMethod = 'none' | 'intensity' | 'shape';
 export type CpAnywhereWatershedMethod = 'none' | 'intensity' | 'shape' | 'propagate';
 
@@ -43,6 +23,9 @@ export interface CpAnywhereOptions extends SegmentationOptions {
    * default), 'otsu3', 'manual' (with `threshold` as the manual value), or
    * 'robust-background'. */
   thresholdMethod?: CpAnywhereThresholdMethod;
+  /** The paired cell-marker plane is required for non-nuclear targets. */
+  target?: CpAnywhereTarget;
+  cellPixels?: Pixels;
   /** Declumping touching nuclei. 'none' is cp-anywhere's own library
    * default (a clump stays one object); 'intensity' is CellProfiler's
    * commonly recommended nuclei setting. Ignored when thresholdMethod is
@@ -50,17 +33,50 @@ export interface CpAnywhereOptions extends SegmentationOptions {
   unclumpMethod?: CpAnywhereUnclumpMethod;
   /** Ignored when thresholdMethod is 'auto' (see unclumpMethod). */
   watershedMethod?: CpAnywhereWatershedMethod;
+  /** Set > 0 to take control of object size yourself: cp-anywhere then uses
+   * this as CellProfiler's "minimum diameter" (size filter and declump
+   * smoothing scale) and the automatic size estimate below is not used.
+   * 0 / unset means automatic. */
   minDiameter?: number;
   maxDiameter?: number;
   excludeBorderObjects?: boolean;
+  /** Size of one pixel in micrometers, when the image is calibrated. cp-anywhere
+   * then keeps its automatic nucleus-size estimate inside a plausible nucleus
+   * range (6 to 30 micrometers), so the same field gives the same objects at
+   * any pyramid level. */
+  pixelSizeUm?: number;
+}
+
+/** One observation from cp-anywhere about the input or result (for example
+ * raw counts outside its 0 to 1 range, or no background left after
+ * thresholding). Diagnostic only; it never changed the labels. */
+export interface CpAnywhereWarning {
+  code: string;
+  message: string;
+  value?: number;
+}
+
+/** The object size cp-anywhere used for declumping, when one was set. */
+export interface CpAnywhereSize {
+  source: string;
+  typicalDiameterPx: number;
+  estimatedDiameterPx?: number;
+  smoothingFilterSize: number;
+  maximaSuppressionSize: number;
+  minDiameter: number;
 }
 
 export interface CpAnywhereResult {
   labels: Uint32Array;
   objectCount: number;
+  /** cp-anywhere's own observations about this run (see CpAnywhereWarning). */
+  warnings?: CpAnywhereWarning[];
+  /** The object size cp-anywhere used (estimated or given); undefined when
+   * none was set (an explicit `minDiameter` was passed). */
+  size?: CpAnywhereSize;
   /** The resolved threshold actually applied (useful to surface in the UI;
-   * global scope only — this wrapper never requests adaptive scope). */
-  threshold: number;
+   * global scope only; null when AutoSegment returns no threshold). */
+  threshold: number | null;
   /** Which concrete threshold/unclump/watershed combination 'auto' picked
    * (e.g. "otsu/intensity/intensity"); undefined when a concrete
    * thresholdMethod was requested directly (nothing to choose between). */
@@ -178,9 +194,26 @@ export function scoreCpAnywhereSegmentation(labels: Uint32Array): number {
   return Math.log1p(areas.length) - Math.min(coefficientOfVariation, 5) * 2;
 }
 
-function cpAnywhereConfigJson(
-  options: CpAnywhereOptions & { thresholdMethod: CpAnywhereConcreteThresholdMethod },
-): string {
+type ConcreteOptions = CpAnywhereOptions & {
+  thresholdMethod: CpAnywhereConcreteThresholdMethod;
+  /** Ask cp-anywhere to rescale raw counts into 0 to 1 first (see
+   * needsIntensityScaling). */
+  scaleIntensity?: boolean;
+};
+
+/** cp-anywhere (like CellProfiler) expects intensities in 0 to 1; its
+ * threshold is limited to that range. A plane holding raw microscope counts
+ * (above 1) must be rescaled first, or the threshold collapses to 1, every
+ * pixel counts as foreground, and declumping shreds one big blob
+ * (BioImage Archive S-BIAD1323: 19,000+ objects of about 8 pixels on a 512 px
+ * tile). Planes already inside 0 to 1 are left alone so CellProfiler-exact
+ * thresholds are unchanged. */
+export function needsIntensityScaling(pixels: ArrayLike<number>): boolean {
+  for (let i = 0; i < pixels.length; i++) if (pixels[i]! > 1 || pixels[i]! < 0) return true;
+  return false;
+}
+
+function cpAnywhereConfigJson(options: ConcreteOptions): string {
   const threshold = options.thresholdMethod;
   const config: Record<string, unknown> = {
     threshold_method:
@@ -206,6 +239,21 @@ function cpAnywhereConfigJson(
   // fall through to ConfigParams::default()'s own f64::INFINITY.
   const maxDiameter = options.maxDiameter ?? Infinity;
   if (Number.isFinite(maxDiameter)) config.max_diameter = maxDiameter;
+  // Rescale raw counts by the same 1st to 99.8th percentile cut points the
+  // StarDist path uses (cp-anywhere does it, so there is one implementation).
+  if (options.scaleIntensity) {
+    config.intensity_scale = 'percentile';
+    config.intensity_percentile_low = 1;
+    config.intensity_percentile_high = 99.8;
+  }
+  // Object size: unless the person set a minimum diameter, cp-anywhere
+  // estimates the typical nucleus diameter from the plain threshold mask and
+  // derives the declump smoothing, maxima suppression and speck filter from
+  // it. Without any size, declumping splits at every local intensity peak.
+  if (!((options.minDiameter ?? 0) > 0)) {
+    config.size_auto = true;
+    if (options.pixelSizeUm && options.pixelSizeUm > 0) config.pixel_size_um = options.pixelSizeUm;
+  }
   if (threshold === 'manual' && options.threshold !== undefined)
     config.threshold_value = options.threshold;
   return JSON.stringify(config);
@@ -227,7 +275,7 @@ async function identifyWithConcreteConfig(
   pixels: Float64Array,
   width: number,
   height: number,
-  options: CpAnywhereOptions & { thresholdMethod: CpAnywhereConcreteThresholdMethod },
+  options: ConcreteOptions,
 ): Promise<CpAnywhereResult> {
   const { identifyPrimaryObjects } = await cpAnywhereWasm();
   const raw = identifyPrimaryObjects(
@@ -238,10 +286,14 @@ async function identifyWithConcreteConfig(
     cpAnywhereConfigJson(options),
   );
   try {
+    const warnings = JSON.parse(raw.warningsJson) as CpAnywhereWarning[];
+    const size = raw.sizeJson ? (JSON.parse(raw.sizeJson) as CpAnywhereSize | null) : null;
     return {
       labels: Uint32Array.from(raw.labels),
       objectCount: raw.objectCount,
       threshold: raw.threshold,
+      ...(warnings.length ? { warnings } : {}),
+      ...(size ? { size } : {}),
     };
   } finally {
     raw.free();
@@ -365,7 +417,6 @@ async function segmentCpAnywhereAuto(
       lastError = error;
       continue;
     }
-    const score = scoreCpAnywhereSegmentation(result.labels);
     const isBaseline =
       candidate.config.unclumpMethod === 'none' && candidate.config.watershedMethod === 'none';
     // An image cropped around one nucleus: the undeclumped mask already is
@@ -373,6 +424,7 @@ async function segmentCpAnywhereAuto(
     // isLoneSolidObject). Keep the whole nucleus and skip the other candidates.
     if (isBaseline && isLoneSolidObject(result.labels, width, height))
       return { ...result, autoSelected: candidate.label };
+    const score = scoreCpAnywhereSegmentation(result.labels);
     if (isBaseline && score === -Infinity) baselineDegenerate = true;
     if (!best || score > best.score) best = { result, score, label: candidate.label };
   }
@@ -384,13 +436,141 @@ async function segmentCpAnywhereAuto(
   };
 }
 
+interface AutoSegmentResponse {
+  stage0: Record<string, { reasons: { detail: string }[] }>;
+  selected_parameters: Record<string, string | number> | null;
+  outcomes: Record<
+    string,
+    Record<CpAnywhereTarget, number[]> & {
+      nucleus_threshold: number | null;
+      cell_threshold: number | null;
+    }
+  >;
+}
+
+function encodeAutoSegmentPlane(pixels: Pixels) {
+  const encoding =
+    pixels instanceof Uint8Array
+      ? 'u8'
+      : pixels instanceof Uint16Array
+        ? 'u16'
+        : pixels instanceof Uint32Array
+          ? 'u32'
+          : 'f64';
+  // Unsigned data is scaled by cp-anywhere. For floats with native counts,
+  // the AutoSegment API has no intensity_scale option unlike manual IPO.
+  const values = Array.from(
+    encoding === 'f64' && needsIntensityScaling(pixels) && pixels.every(Number.isFinite)
+      ? normalizePercentile(Float32Array.from(pixels)).map((p) => Math.max(0, Math.min(1, p)))
+      : pixels,
+  );
+  return { encoding, values };
+}
+
+async function segmentWithUpstreamAuto(
+  pixels: Pixels,
+  width: number,
+  height: number,
+  options: CpAnywhereOptions,
+): Promise<CpAnywhereResult> {
+  const target = options.target ?? 'nuclei';
+  const boundary = target === 'nuclei' ? undefined : options.cellPixels;
+  if (target !== 'nuclei' && (!boundary || boundary === pixels))
+    throw Error('AutoSegment requires a separate cell boundary channel');
+  if (boundary) validate(boundary, width, height);
+  const { autoClassical } = await cpAnywhereWasm();
+  const nuclei = encodeAutoSegmentPlane(pixels);
+  // 0.0.7 requires both roles even if the caller only wants nuclei. Only
+  // the legacy nuclei mode reuses DNA; never display its generated cells.
+  const cells = boundary ? encodeAutoSegmentPlane(boundary) : nuclei;
+  const field = 'tile';
+  const result = JSON.parse(
+    autoClassical(
+      JSON.stringify({
+        fields: [
+          {
+            id: field,
+            rows: height,
+            cols: width,
+            nuclei: nuclei.values,
+            cells: cells.values,
+            nuclei_encoding: nuclei.encoding,
+            cells_encoding: cells.encoding,
+          },
+        ],
+        quality: {
+          profile: {
+            blur_scale: 0,
+            flag: { name: 'Structural checks only', all: false, skip: false, criteria: [] },
+          },
+          minimum_accepted: 1,
+        },
+        pipelines: ['classical'],
+        trials: 16,
+        seed: 42,
+        pixel_size_um: options.pixelSizeUm,
+        nuclei_exclude_border: options.excludeBorderObjects ?? false,
+      }),
+    ),
+  ) as AutoSegmentResponse;
+  const outcome = result.outcomes[field];
+  if (!outcome || !result.selected_parameters) {
+    // Do not quietly switch algorithms or let a rejected tile abort sampling
+    // on other tiles. Preserve upstream's reason when the quality gate has one.
+    const reasons = [
+      ...new Set(
+        result.stage0[field]?.reasons.map(({ detail }) =>
+          boundary ? detail : detail.replace("channel 'cells'", "channel 'nuclei'"),
+        ),
+      ),
+    ];
+    return {
+      labels: new Uint32Array(pixels.length),
+      objectCount: 0,
+      threshold: null,
+      autoSelected: 'AutoSegment/review-required',
+      warnings: [
+        {
+          code: 'autosegment_review_required',
+          message: `AutoSegment returned no ${target} masks. ${reasons.join(' ') || 'No candidate passed its checks.'} ${boundary ? 'Check the nuclear and cell boundary channels, or try a different tile.' : 'Try another channel, the pretrained model, or Fast Auto.'}`,
+        },
+      ],
+    };
+  }
+  const labels = Uint32Array.from(outcome[target]);
+  const objects = extractObjects(labels, [], width, height, { x: 0, y: 0 });
+  // Upstream size bounds are factors of an estimated size, not absolute px.
+  // Apply the app's absolute diameter limits to the selected masks instead.
+  const removed = new Set(
+    objects
+      .filter(({ area }) => {
+        const diameter = Math.sqrt((4 * area) / Math.PI);
+        return (
+          diameter < (options.minDiameter ?? 0) || diameter > (options.maxDiameter ?? Infinity)
+        );
+      })
+      .map(({ label }) => label),
+  );
+  if (removed.size)
+    for (let i = 0; i < labels.length; i++) if (removed.has(labels[i]!)) labels[i] = 0;
+  const p = result.selected_parameters;
+  return {
+    labels,
+    objectCount: objects.length - removed.size,
+    threshold: boundary ? outcome.cell_threshold : outcome.nucleus_threshold,
+    autoSelected: boundary
+      ? `AutoSegment/${target}/${p.cells_method}`
+      : `AutoSegment/${p.nuclei_threshold}/${p.nuclei_unclump_method}/${p.nuclei_watershed_method}`,
+  };
+}
+
 /** Runs cp-anywhere's IdentifyPrimaryObjects-equivalent on one 2D plane.
- * Pixels are cast to float64 (cp-anywhere's own numeric type); the plane
- * should already be normalized the same way the rest of this app's display
- * pipeline normalizes intensities, since Otsu-family thresholds are
- * scale-sensitive like CellProfiler's own. Defaults to `thresholdMethod:
- * 'auto'` — see this module's top comment for exactly what that does and
- * does not do. */
+ * Pixels are cast to float64 (cp-anywhere's own numeric type); a plane holding
+ * raw counts (anything outside 0 to 1) is rescaled by cp-anywhere itself
+ * (see needsIntensityScaling). Defaults to `thresholdMethod: 'auto'` — see
+ * this module's top comment for exactly what that does and does not do.
+ * Unless `minDiameter` is set, cp-anywhere estimates nucleus size from the
+ * image and uses it to scale declumping. */
 export async function segmentCpAnywhereNuclei(
   pixels: Pixels,
   width: number,
@@ -398,8 +578,11 @@ export async function segmentCpAnywhereNuclei(
   options: CpAnywhereOptions = {},
 ): Promise<CpAnywhereResult> {
   validate(pixels, width, height);
-  const asFloat64 = pixels instanceof Float64Array ? pixels : Float64Array.from(pixels);
   const thresholdMethod = options.thresholdMethod ?? 'auto';
-  if (thresholdMethod === 'auto') return segmentCpAnywhereAuto(asFloat64, width, height, options);
-  return identifyWithConcreteConfig(asFloat64, width, height, { ...options, thresholdMethod });
+  if (thresholdMethod === 'autosegment')
+    return segmentWithUpstreamAuto(pixels, width, height, options);
+  const asFloat64 = pixels instanceof Float64Array ? pixels : Float64Array.from(pixels);
+  const scaled = { ...options, scaleIntensity: needsIntensityScaling(asFloat64) };
+  if (thresholdMethod === 'auto') return segmentCpAnywhereAuto(asFloat64, width, height, scaled);
+  return identifyWithConcreteConfig(asFloat64, width, height, { ...scaled, thresholdMethod });
 }

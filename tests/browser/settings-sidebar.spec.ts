@@ -62,6 +62,25 @@ test('the top bar shows an About dialog and a GitHub Source link, no tagline', a
   await page.getByRole('button', { name: 'Close about dialog' }).click();
   await expect(dialog).toBeHidden();
 });
+test('AutoSegment shows the cell boundary role only for whole cells and cytoplasm', async ({
+  page,
+  context,
+}) => {
+  await installIdrFixtures(context);
+  await page.goto(idrUrl('/'));
+  await expect(page.locator('#result-count')).toHaveText('100 of 100 objects', { timeout: 15000 });
+  await page.getByRole('button', { name: 'Show settings', exact: true }).click();
+  await page.selectOption('#segmentation', 'cp-anywhere');
+  await expect(page.locator('#cpAnywhereTarget')).toHaveValue('nuclei');
+  await expect(page.locator('#cpAnywhereCellChannel')).toBeHidden();
+  await page.selectOption('#cpAnywhereTarget', 'cytoplasm');
+  await expect(page.locator('#cpAnywhereCellChannel')).toBeVisible();
+  await expect(page.locator('#cpAnywhereThreshold')).toHaveValue('autosegment');
+  await expect(page.locator('#backend-note')).toContainText('membrane or cytoplasmic');
+  await page.locator('#run').click();
+  await expect(page.locator('#status')).toContainText('Choose a membrane or cytoplasmic channel');
+});
+
 test('selecting cp-anywhere reveals its own config fields, settable and URL-persistent (also configurable by the Python CLI via the same keys)', async ({
   page,
   context,
