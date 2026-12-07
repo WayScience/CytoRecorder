@@ -221,7 +221,7 @@ for (const prefix of ['', '/CytoRecorder']) {
           () =>
             document
               .querySelector('#morphem-status')
-              ?.textContent.includes('MorphEm ready: 3 objects embedded'),
+              ?.textContent.includes('MorphEm: ready (3 objects embedded'),
           undefined,
           { timeout: 60000 },
         );
@@ -336,7 +336,7 @@ for (const prefix of ['', '/CytoRecorder']) {
           { timeout: 60000 },
         );
         await page.waitForFunction(
-          () => document.querySelector('#morphem-status')?.textContent.includes('MorphEm ready:'),
+          () => document.querySelector('#morphem-status')?.textContent.includes('MorphEm: ready ('),
           undefined,
           { timeout: 60000 },
         );
