@@ -9,9 +9,9 @@ import { cpAnywhereWasm } from './cp-anywhere-wasm';
 
 /** App-side 'auto' remains the fast legacy grid. 'autosegment' runs the
  * upstream WASM search directly, with no fallback to the grid. */
-export const CP_ANYWHERE_SEGMENTATION_VERSION = 'cp-anywhere-0.0.7-nuclei-v4';
-export const CP_ANYWHERE_COMPARTMENT_VERSION = 'cp-anywhere-0.0.7-compartments-v1';
-export const CP_ANYWHERE_MEASUREMENT_VERSION = 'cp-anywhere-0.0.7-measure-v2';
+export const CP_ANYWHERE_SEGMENTATION_VERSION = 'cp-anywhere-0.0.8-nuclei-v4';
+export const CP_ANYWHERE_COMPARTMENT_VERSION = 'cp-anywhere-0.0.8-compartments-v2';
+export const CP_ANYWHERE_MEASUREMENT_VERSION = 'cp-anywhere-0.0.8-measure-v2';
 
 type CpAnywhereConcreteThresholdMethod = Exclude<CpAnywhereThresholdMethod, 'auto' | 'autosegment'>;
 export type CpAnywhereUnclumpMethod = 'none' | 'intensity' | 'shape';
@@ -436,17 +436,30 @@ async function segmentCpAnywhereAuto(
   };
 }
 
+type AutoSegmentOutcome = Record<CpAnywhereTarget, number[]> & {
+  nucleus_threshold: number | null;
+  cell_threshold: number | null;
+};
+
 interface AutoSegmentResponse {
   stage0: Record<string, { reasons: { detail: string }[] }>;
   selected_parameters: Record<string, string | number> | null;
-  outcomes: Record<
+  /** The chosen settings in a form `applyClassical` can replay. */
+  configuration?: { parameters: Record<string, string | number | boolean> } & Record<
     string,
-    Record<CpAnywhereTarget, number[]> & {
-      nucleus_threshold: number | null;
-      cell_threshold: number | null;
-    }
+    unknown
   >;
+  outcomes: Record<string, AutoSegmentOutcome>;
 }
+
+/** Whole-cell method used for the cells and cytoplasm targets. AutoSegment's
+ * own blind search picks the cell method with a score that, once nuclei are
+ * fixed, mostly rewards cell coverage near half the field; on BBBC007's ten
+ * hand-outlined fields it chose a mix of methods and reached instance F1 0.38
+ * against the hand outlines. Replaying the same search result with this fixed
+ * method reaches 0.59 (nuclei unchanged). cp-anywhere 0.0.8's own notes report
+ * the same fixed setting beating blind selection on four of five datasets. */
+export const CP_ANYWHERE_CELL_METHOD = { method: 'propagation', logTransform: true } as const;
 
 function encodeAutoSegmentPlane(pixels: Pixels) {
   const encoding =
@@ -478,26 +491,25 @@ async function segmentWithUpstreamAuto(
   if (target !== 'nuclei' && (!boundary || boundary === pixels))
     throw Error('AutoSegment requires a separate cell boundary channel');
   if (boundary) validate(boundary, width, height);
-  const { autoClassical } = await cpAnywhereWasm();
+  const { autoClassical, applyClassical } = await cpAnywhereWasm();
   const nuclei = encodeAutoSegmentPlane(pixels);
-  // 0.0.7 requires both roles even if the caller only wants nuclei. Only
-  // the legacy nuclei mode reuses DNA; never display its generated cells.
+  // AutoSegment requires both roles even if the caller only wants nuclei. Only
+  // the nuclei target reuses DNA; its generated cells are never displayed.
   const cells = boundary ? encodeAutoSegmentPlane(boundary) : nuclei;
   const field = 'tile';
+  const fieldInput = {
+    id: field,
+    rows: height,
+    cols: width,
+    nuclei: nuclei.values,
+    cells: cells.values,
+    nuclei_encoding: nuclei.encoding,
+    cells_encoding: cells.encoding,
+  };
   const result = JSON.parse(
     autoClassical(
       JSON.stringify({
-        fields: [
-          {
-            id: field,
-            rows: height,
-            cols: width,
-            nuclei: nuclei.values,
-            cells: cells.values,
-            nuclei_encoding: nuclei.encoding,
-            cells_encoding: cells.encoding,
-          },
-        ],
+        fields: [fieldInput],
         quality: {
           profile: {
             blur_scale: 0,
@@ -537,7 +549,18 @@ async function segmentWithUpstreamAuto(
       ],
     };
   }
-  const labels = Uint32Array.from(outcome[target]);
+  let selected: AutoSegmentOutcome = outcome;
+  if (boundary && result.configuration) {
+    // Keep the searched nuclei and cell settings; pin only the whole-cell method.
+    const pinned = structuredClone(result.configuration);
+    pinned.parameters.cells_method = CP_ANYWHERE_CELL_METHOD.method;
+    pinned.parameters.cells_log_transform = CP_ANYWHERE_CELL_METHOD.logTransform;
+    const replay = JSON.parse(
+      applyClassical(JSON.stringify({ fields: [fieldInput], configuration: pinned })),
+    ) as Record<string, AutoSegmentOutcome>;
+    selected = replay[field] ?? outcome;
+  }
+  const labels = Uint32Array.from(selected[target]);
   const objects = extractObjects(labels, [], width, height, { x: 0, y: 0 });
   // Upstream size bounds are factors of an estimated size, not absolute px.
   // Apply the app's absolute diameter limits to the selected masks instead.
@@ -557,9 +580,9 @@ async function segmentWithUpstreamAuto(
   return {
     labels,
     objectCount: objects.length - removed.size,
-    threshold: boundary ? outcome.cell_threshold : outcome.nucleus_threshold,
+    threshold: boundary ? selected.cell_threshold : selected.nucleus_threshold,
     autoSelected: boundary
-      ? `AutoSegment/${target}/${p.cells_method}`
+      ? `AutoSegment/${target}/${selected === outcome ? p.cells_method : `${CP_ANYWHERE_CELL_METHOD.method}+log`}`
       : `AutoSegment/${p.nuclei_threshold}/${p.nuclei_unclump_method}/${p.nuclei_watershed_method}`,
   };
 }

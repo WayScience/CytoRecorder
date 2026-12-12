@@ -1,5 +1,7 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { needsIntensityScaling, segmentCpAnywhereNuclei } from '../src/segmentation/cp-anywhere';
+import { cpAnywhereWasm } from '../src/segmentation/cp-anywhere-wasm';
 import { pixelSizeMicrometers } from '../src/sources/metadata';
 import { measureCpAnywhereObjects } from '../src/features/cp-anywhere';
 
@@ -382,6 +384,33 @@ describe('upstream AutoSegment', () => {
     expect(result.objectCount).toBe(0);
     expect(result.labels.some(Boolean)).toBe(false);
     expect(result.warnings?.[0]?.message).toContain('leaving no background');
+  });
+});
+
+// Real hand-outlined cells (BBBC007 crop, CC0; see tests/fixtures/bbbc007/README.md).
+// AutoSegment's blind search picked `distance_n` here (instance F1 0.36 against the
+// hand outlines); the pinned whole-cell method reaches 0.55. Floors leave margin
+// below the measured values, so this fails if the pin stops being applied or breaks.
+describe('AutoSegment whole cells on real hand-outlined data', () => {
+  const load = (name: string) => {
+    const file = readFileSync(new URL(`./fixtures/bbbc007/${name}.npy`, import.meta.url));
+    const start = 10 + file.readUInt16LE(8);
+    return file.buffer.slice(file.byteOffset + start, file.byteOffset + file.byteLength);
+  };
+  it('scores well against hand outlines with the pinned propagation + log method', async () => {
+    const dna = new Uint8Array(load('dna'));
+    const actin = new Uint8Array(load('actin'));
+    const reference = new Int32Array(load('cells'));
+    const result = await segmentCpAnywhereNuclei(dna, 128, 128, {
+      thresholdMethod: 'autosegment',
+      target: 'cells',
+      cellPixels: actin,
+    });
+    expect(result.autoSelected).toBe('AutoSegment/cells/propagation+log');
+    const wasm = await cpAnywhereWasm();
+    const big = (values: ArrayLike<number>) => BigUint64Array.from(Array.from(values, BigInt));
+    expect(wasm.instanceF1(big(result.labels), big(reference), 0.5)).toBeGreaterThan(0.5);
+    expect(wasm.foregroundDice(big(result.labels), big(reference))).toBeGreaterThan(0.6);
   });
 });
 
