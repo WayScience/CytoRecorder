@@ -1578,6 +1578,12 @@ function renderGrid() {
   grid.style.height = `${rows * step}px`;
   grid.setAttribute('aria-rowcount', String(rows));
   grid.setAttribute('aria-colcount', String(columns));
+  // Re-rendering replaces every button, which would drop keyboard focus (for
+  // example when saved-note counts load right after a tile was focused).
+  const focused = document.activeElement,
+    focusedKind = focused instanceof HTMLElement && grid.contains(focused) ? focused : undefined,
+    focusedRole = focusedKind?.classList[0],
+    focusedId = focusedKind?.dataset.id;
   grid.replaceChildren();
   for (let row = first; row < last; row++)
     for (let col = 0; col < columns; col++) {
@@ -1635,6 +1641,7 @@ function renderGrid() {
       const multiSelectToggle = document.createElement('button');
       multiSelectToggle.type = 'button';
       multiSelectToggle.className = 'tile-select';
+      multiSelectToggle.dataset.id = cell.cell_id;
       multiSelectToggle.style.cssText = `top:${row * step + 4}px;left:${col * step + 4}px`;
       const isSelected = multiSelected.has(cell.cell_id);
       multiSelectToggle.classList.toggle('active', isSelected);
@@ -1652,6 +1659,7 @@ function renderGrid() {
       const voice = document.createElement('button');
       voice.type = 'button';
       voice.className = 'tile-voice-notes';
+      voice.dataset.id = cell.cell_id;
       voice.style.cssText = `top:${row * step + 4}px;left:${col * step + size - 26}px`;
       voice.classList.toggle('has-notes', noteCount > 0);
       voice.title = `Voice notes${noteCount ? ` · ${noteCount} saved` : ''}`;
@@ -1671,6 +1679,10 @@ function renderGrid() {
       voice.onclick = () => openInspector(cell);
       grid.append(tile, multiSelectToggle, voice);
     }
+  if (focusedRole && focusedId)
+    Array.from(grid.querySelectorAll<HTMLElement>('button'))
+      .find((el) => el.classList[0] === focusedRole && el.dataset.id === focusedId)
+      ?.focus({ preventScroll: true });
 }
 function toggleMultiSelect(cellId: string): void {
   if (multiSelected.has(cellId)) multiSelected.delete(cellId);
